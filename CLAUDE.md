@@ -1,0 +1,50 @@
+# PunchLog
+
+中小企業向け勤怠管理SaaS。転職用ポートフォリオとして、実務水準の設計・テスト・運用プロセスを示すことを目的とする。
+
+## 技術スタック
+
+- Laravel 13 / PHP 8.5(要件は 8.3+)
+- Inertia.js 3 + React 19 + TypeScript + Tailwind 4 + shadcn/ui (`resources/js/`)
+- 認証: Laravel Fortify(パスキー・2FA対応)
+- Wayfinder: ルートを型付き TypeScript 関数として自動生成(`resources/js/routes/` は自動生成物、手で編集しない)
+- Pest 5 (テスト) / Larastan (PHPStan) level 8 (静的解析) / Pint + Prettier + ESLint (整形)
+- laravel/pao: AIエージェント実行時はテスト・解析出力が圧縮JSONになる(正常動作)
+- DB: 開発・テストは SQLite、本番想定は PostgreSQL
+
+## コマンド
+
+```bash
+composer test           # 品質ゲート一括: Pint チェック + PHPStan + Pest(コミット前に必ず通す)
+composer lint           # Pint 自動整形
+composer types:check    # PHPStan (Larastan) level 8
+composer ci:check       # フロント側 lint/format/types チェック + composer test
+npm run lint            # ESLint --fix
+npm run format          # Prettier (resources/ 配下)
+npm run types:check     # tsc --noEmit
+npm run build           # Vite ビルド(Feature テストは build 済みアセットが前提)
+composer run dev        # 開発サーバ一式 (php artisan dev)
+```
+
+## 開発ルール
+
+- **TDDで進める**: ドメインロジック(時刻計算・状態遷移・締め処理)は必ずテストを先に書き、失敗を確認してから実装する
+- コミット前に `composer test` を通す。PHPStan の指摘は ignore・baseline・キャストで黙らせず、原因を修正する
+- 認証必須ルートのコントローラでは `$request->user()` を直接使わず、基底 `Controller::authenticatedUser()` を使う(null 型を排除するため)
+- モデルの mass assignment / hidden 属性は Laravel 13 の PHP 属性(`#[Fillable]` `#[Hidden]`)で宣言する(スターターキットの流儀に合わせる)
+- マイグレーションは削除・書き換えせず、常に新規ファイルで変更する
+- Issue 駆動で開発し、機能単位で PR を作る
+
+## ドメイン用語
+
+| 用語 | 英語 | 意味 |
+|------|------|------|
+| 打刻 | punch | 出勤・退勤・休憩の時刻記録。1操作=1レコード |
+| 勤怠 | attendance | 1人×1日の労働記録(打刻から導出) |
+| 修正申請 | correction request | 打刻の修正を上長承認で行うワークフロー |
+| 締め | closing | 月次で勤怠を確定する処理。締め後は修正申請以外での変更不可 |
+| 丸め | rounding | 労働時間の集計単位(例: 15分)への丸め処理 |
+
+## 設計ドキュメント
+
+`docs/` 配下に要件定義・ER図・状態遷移図・ADR を置く。設計判断を変えたときは対応する ADR を追加する。
