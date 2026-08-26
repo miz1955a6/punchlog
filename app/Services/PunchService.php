@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Domain\Attendance\WorkDate;
 use App\Domain\Attendance\WorkSession;
 use App\Enums\PunchSource;
 use App\Enums\PunchType;
@@ -22,8 +23,6 @@ use Illuminate\Support\Facades\DB;
  */
 class PunchService
 {
-    public const TIMEZONE = 'Asia/Tokyo';
-
     public function punch(User $user, PunchType $type, ?WorkLocation $location = null): Punch
     {
         return DB::transaction(function () use ($user, $type, $location): Punch {
@@ -61,7 +60,7 @@ class PunchService
 
         if (! $session->isOpen()) {
             // 当日退勤済みは 退勤済 (打刻不可・修正申請のみ)、翌日以降は 未出勤
-            return $session->workDate()->toDateString() === $this->toWorkDate(Carbon::now())
+            return $session->workDate()->toDateString() === WorkDate::of(Carbon::now())
                 ? WorkSessionState::Finished
                 : WorkSessionState::NotStarted;
         }
@@ -71,7 +70,7 @@ class PunchService
 
     private function clockIn(User $user, ?WorkSession $session, Carbon $now, ?WorkLocation $location): Punch
     {
-        $workDate = $this->toWorkDate($now);
+        $workDate = WorkDate::of($now);
 
         if ($session !== null && $session->isOpen()) {
             $threshold = (float) config('attendance.reclock_in_after_hours');
@@ -99,7 +98,7 @@ class PunchService
             'punched_at' => $now,
             'work_date' => $workDate,
             'source' => PunchSource::Web,
-            'work_location' => $location ?? $this->defaultLocation($user),
+            'work_location' => $location ?? $session?->workLocation() ?? WorkLocation::Office,
         ]);
     }
 
@@ -109,12 +108,17 @@ class PunchService
             throw InvalidPunch::notWorking();
         }
 
-        match (true) {
-            $session->state() === WorkSessionState::Working && $type === PunchType::BreakEnd => throw InvalidPunch::notOnBreak(),
-            $session->state() === WorkSessionState::OnBreak && $type === PunchType::BreakStart => throw InvalidPunch::alreadyOnBreak(),
-            $session->state() === WorkSessionState::OnBreak && $type === PunchType::ClockOut => throw InvalidPunch::onBreak(),
-            default => null,
-        };
+        $state = $session->state();
+
+        // allow-list で判定し、未定義の組み合わせは fail-closed (state-machines.md)
+        if (! $state->allows($type)) {
+            throw match (true) {
+                $state === WorkSessionState::Working && $type === PunchType::BreakEnd => InvalidPunch::notOnBreak(),
+                $state === WorkSessionState::OnBreak && $type === PunchType::BreakStart => InvalidPunch::alreadyOnBreak(),
+                $state === WorkSessionState::OnBreak && $type === PunchType::ClockOut => InvalidPunch::onBreak(),
+                default => InvalidPunch::notWorking(),
+            };
+        }
 
         // 締め判定は打刻の暦日ではなく勤務日で行う (state-machines.md)
         $this->ensureMonthOpen($session->workDate()->toDateString());
@@ -156,17 +160,13 @@ class PunchService
         return WorkSession::fromPunches($punches);
     }
 
-    private function toWorkDate(Carbon $instant): string
-    {
-        return $instant->copy()->setTimezone(self::TIMEZONE)->toDateString();
-    }
-
     private function ensureMonthOpen(string $workDate): void
     {
         $yearMonth = substr($workDate, 0, 7);
 
-        // 締め処理との競合を year_month 単位で直列化 (state-machines.md)
-        MonthLock::acquire($yearMonth);
+        // 締め処理との競合を year_month 単位で直列化 (state-machines.md)。
+        // 打刻同士は排他不要のため共有ロック (締め側が排他を取る)。
+        MonthLock::acquireShared($yearMonth);
 
         $closing = Closing::query()
             ->where('year_month', $yearMonth)
@@ -175,18 +175,6 @@ class PunchService
         if ($closing !== null && $closing->isClosed()) {
             throw InvalidPunch::monthClosed();
         }
-    }
-
-    private function defaultLocation(User $user): WorkLocation
-    {
-        $lastClockIn = Punch::query()
-            ->where('user_id', $user->id)
-            ->where('type', PunchType::ClockIn)
-            ->orderByDesc('punched_at')
-            ->orderByDesc('id')
-            ->first();
-
-        return $lastClockIn->work_location ?? WorkLocation::Office;
     }
 
     private function recordAudit(User $user, Punch $punch): void
@@ -203,7 +191,6 @@ class PunchService
                 'work_location' => $punch->work_location->value,
                 'source' => $punch->source->value,
             ],
-            'created_at' => Carbon::now(),
         ]);
     }
 }

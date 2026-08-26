@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Domain\Attendance\WorkDate;
 use App\Enums\PunchSource;
 use App\Enums\PunchType;
 use App\Enums\WorkLocation;
@@ -26,7 +27,7 @@ class PunchFactory extends Factory
             'user_id' => User::factory(),
             'type' => PunchType::ClockIn,
             'punched_at' => $punchedAt,
-            'work_date' => $punchedAt->copy()->setTimezone('Asia/Tokyo')->toDateString(),
+            'work_date' => WorkDate::of($punchedAt),
             'source' => PunchSource::Web,
             'work_location' => fake()->randomElement(WorkLocation::cases()),
         ];
@@ -41,7 +42,7 @@ class PunchFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'punched_at' => $punchedAt,
-            'work_date' => $punchedAt->copy()->setTimezone('Asia/Tokyo')->toDateString(),
+            'work_date' => WorkDate::of($punchedAt),
         ]);
     }
 }

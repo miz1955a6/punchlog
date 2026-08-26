@@ -31,7 +31,10 @@ final class WorkSession
      */
     public static function fromPunches(Collection $punches): self
     {
-        return new self($punches->sortBy(fn (Punch $punch) => $punch->punched_at)->values());
+        // punched_at は秒精度のため、同秒打刻は id で順序を確定させる
+        return new self(
+            $punches->sortBy([['punched_at', 'asc'], ['id', 'asc']])->values()
+        );
     }
 
     public function workDate(): CarbonInterface
@@ -67,13 +70,11 @@ final class WorkSession
 
     private function firstPunch(): Punch
     {
-        /** @var Punch */
-        return $this->punches->first();
+        return $this->punches->firstOrFail();
     }
 
     private function lastPunch(): Punch
     {
-        /** @var Punch */
-        return $this->punches->last();
+        return $this->punches->reverse()->firstOrFail();
     }
 }

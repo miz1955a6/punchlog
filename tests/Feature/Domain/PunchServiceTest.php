@@ -8,33 +8,22 @@ use App\Models\AuditLog;
 use App\Models\Closing;
 use App\Models\Punch;
 use App\Models\User;
-use App\Services\PunchService;
 use Illuminate\Support\Carbon;
-
-function jst(string $datetime): Carbon
-{
-    return Carbon::parse($datetime, 'Asia/Tokyo');
-}
-
-function service(): PunchService
-{
-    return app(PunchService::class);
-}
 
 test('出勤→休憩→休憩戻り→退勤の正常サイクルが記録される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn, WorkLocation::Client);
+    punchService()->punch($user, PunchType::ClockIn, WorkLocation::Client);
 
     Carbon::setTestNow(jst('2026-08-25 12:00'));
-    service()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::BreakStart);
 
     Carbon::setTestNow(jst('2026-08-25 13:00'));
-    service()->punch($user, PunchType::BreakEnd);
+    punchService()->punch($user, PunchType::BreakEnd);
 
     Carbon::setTestNow(jst('2026-08-25 18:15'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     $punches = Punch::query()->orderBy('punched_at')->get();
 
@@ -47,28 +36,28 @@ test('出勤→休憩→休憩戻り→退勤の正常サイクルが記録さ�
         ->and($punches->pluck('work_location')->unique()->all())->toBe([WorkLocation::Client])
         ->and(AuditLog::query()->where('action', 'punch.created')->count())->toBe(4)
         // 当日中は 退勤済 (打刻不可・修正申請のみを UI に示す)
-        ->and(service()->currentState($user))->toBe(WorkSessionState::Finished);
+        ->and(punchService()->currentState($user))->toBe(WorkSessionState::Finished);
 });
 
 test('退勤済の翌日は未出勤に戻る', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 18:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
-    expect(service()->currentState($user))->toBe(WorkSessionState::Finished);
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::Finished);
 
     Carbon::setTestNow(jst('2026-08-26 08:00'));
-    expect(service()->currentState($user))->toBe(WorkSessionState::NotStarted);
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::NotStarted);
 });
 
 test('無効化されたユーザーは打刻できない', function () {
     $user = User::factory()->deactivated()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'Deactivated');
 
 test('修正由来の過去勤務日の打刻が現在のセッションを覆い隠さない', function () {
@@ -76,9 +65,9 @@ test('修正由来の過去勤務日の打刻が現在のセッションを覆�
 
     // 8/25 の退勤漏れ → 8/26 09:00 に新セッション開始
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-26 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     // 修正申請の承認により 8/25 セッションの退勤 (punched_at 8/26 10:00) が反映された想定
     Punch::factory()->for($user)->type(PunchType::ClockOut)
@@ -87,8 +76,8 @@ test('修正由来の過去勤務日の打刻が現在のセッションを覆�
 
     // punched_at では修正打刻が最新だが、状態は 8/26 の勤務中セッションから導出される
     Carbon::setTestNow(jst('2026-08-26 12:00'));
-    expect(service()->currentState($user))->toBe(WorkSessionState::Working);
-    $punch = service()->punch($user, PunchType::BreakStart);
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::Working);
+    $punch = punchService()->punch($user, PunchType::BreakStart);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-26');
 });
@@ -96,107 +85,107 @@ test('修正由来の過去勤務日の打刻が現在のセッションを覆�
 test('currentState は打刻列から導出される', function () {
     $user = User::factory()->create();
 
-    expect(service()->currentState($user))->toBe(WorkSessionState::NotStarted);
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::NotStarted);
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
-    expect(service()->currentState($user))->toBe(WorkSessionState::Working);
+    punchService()->punch($user, PunchType::ClockIn);
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::Working);
 
     Carbon::setTestNow(jst('2026-08-25 12:00'));
-    service()->punch($user, PunchType::BreakStart);
-    expect(service()->currentState($user))->toBe(WorkSessionState::OnBreak);
+    punchService()->punch($user, PunchType::BreakStart);
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::OnBreak);
 
     Carbon::setTestNow(jst('2026-08-25 13:00'));
-    service()->punch($user, PunchType::BreakEnd);
-    expect(service()->currentState($user))->toBe(WorkSessionState::Working);
+    punchService()->punch($user, PunchType::BreakEnd);
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::Working);
 });
 
 test('未出勤では休憩開始できない', function () {
     $user = User::factory()->create();
 
-    service()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::BreakStart);
 })->throws(InvalidPunch::class, 'No open work session');
 
 test('未出勤では退勤できない', function () {
     $user = User::factory()->create();
 
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 })->throws(InvalidPunch::class, 'No open work session');
 
 test('勤務中の再出勤(閾値内)は誤打刻として拒否される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     Carbon::setTestNow(jst('2026-08-25 16:59'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'mispunch');
 
 test('勤務中(休憩外)の休憩終了は拒否される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
-    service()->punch($user, PunchType::BreakEnd);
+    punchService()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::BreakEnd);
 })->throws(InvalidPunch::class, 'not on break');
 
 test('休憩中の休憩開始は拒否される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 12:00'));
-    service()->punch($user, PunchType::BreakStart);
-    service()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::BreakStart);
 })->throws(InvalidPunch::class, 'Already on break');
 
 test('休憩中の退勤は拒否される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 12:00'));
-    service()->punch($user, PunchType::BreakStart);
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::ClockOut);
 })->throws(InvalidPunch::class, 'end the break first');
 
 test('退勤済の当日に再出勤はできない(修正申請に誘導)', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 18:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     Carbon::setTestNow(jst('2026-08-25 19:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'already finished');
 
 test('退勤済の後に休憩打刻はできない', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 18:00'));
-    service()->punch($user, PunchType::ClockOut);
-    service()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::BreakStart);
 })->throws(InvalidPunch::class, 'No open work session');
 
 test('日跨ぎ勤務は全打刻が出勤日の勤務日に帰属する', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 22:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     Carbon::setTestNow(jst('2026-08-26 01:00'));
-    service()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::BreakStart);
 
     Carbon::setTestNow(jst('2026-08-26 01:30'));
-    service()->punch($user, PunchType::BreakEnd);
+    punchService()->punch($user, PunchType::BreakEnd);
 
     Carbon::setTestNow(jst('2026-08-26 05:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     expect(Punch::query()->pluck('work_date')->map->toDateString()->unique()->all())
         ->toBe(['2026-08-25']);
@@ -207,7 +196,7 @@ test('JST日付境界: UTCの前日深夜でも勤務日はJSTで決まる', fun
 
     // UTC 2026-08-24 16:00 = JST 2026-08-25 01:00
     Carbon::setTestNow(Carbon::parse('2026-08-24 16:00:00', 'UTC'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-25');
 });
@@ -216,11 +205,11 @@ test('退勤漏れがあっても閾値経過後は新しい勤務日の出勤�
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     // 退勤漏れのまま翌日 (最終打刻から24時間経過)
 
     Carbon::setTestNow(jst('2026-08-26 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-26')
         // 前日の未完了勤務はそのまま残る (F-10 アラートで解消)
@@ -232,10 +221,10 @@ test('閾値ちょうど経過した再出勤は許可される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 23:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     Carbon::setTestNow(jst('2026-08-26 07:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-26');
 });
@@ -244,11 +233,11 @@ test('深夜出勤の退勤漏れ後、同一勤務日の再出勤は拒否さ�
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 00:30'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     // 8.5時間経過しているが JST 勤務日が同じ (1勤務日=1勤務)
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'second work session');
 
 test('締め済み月には出勤打刻できない', function () {
@@ -256,20 +245,20 @@ test('締め済み月には出勤打刻できない', function () {
     Closing::factory()->create(['year_month' => '2026-08']);
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'closed');
 
 test('日跨ぎの退勤は勤務日の月で締め判定される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-31 22:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     Closing::factory()->create(['year_month' => '2026-08']);
 
     // 打刻の暦日は9月だが勤務日 8/31 の月が締め済みのため拒否
     Carbon::setTestNow(jst('2026-09-01 02:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 })->throws(InvalidPunch::class, 'closed');
 
 test('締め解除後の月には打刻できる', function () {
@@ -278,7 +267,7 @@ test('締め解除後の月には打刻できる', function () {
     Closing::factory()->reopenedBy($admin)->create(['year_month' => '2026-08']);
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->exists)->toBeTrue();
 });
@@ -287,12 +276,12 @@ test('勤務場所の既定値は前回の出勤打刻から引き継がれる',
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn, WorkLocation::Remote);
+    punchService()->punch($user, PunchType::ClockIn, WorkLocation::Remote);
     Carbon::setTestNow(jst('2026-08-25 18:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     Carbon::setTestNow(jst('2026-08-26 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_location)->toBe(WorkLocation::Remote);
 });
@@ -301,7 +290,7 @@ test('初回打刻で勤務場所未指定なら office になる', function () 
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_location)->toBe(WorkLocation::Office);
 });
@@ -310,25 +299,25 @@ test('再出勤閾値の起点は最終打刻(休憩開始が最終なら経過�
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 23:00'));
-    service()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::BreakStart);
 
     // clock_in からは22時間だが最終打刻(break_start)から7時間59分
     Carbon::setTestNow(jst('2026-08-26 06:59'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'mispunch');
 
 test('再出勤閾値は最終打刻から起算して経過すれば許可される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 23:00'));
-    service()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::BreakStart);
 
     Carbon::setTestNow(jst('2026-08-26 07:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-26');
 });
@@ -337,16 +326,16 @@ test('閾値経過後の新セッションへの後続打刻は新しい勤務�
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn); // 退勤漏れ
+    punchService()->punch($user, PunchType::ClockIn); // 退勤漏れ
 
     Carbon::setTestNow(jst('2026-08-26 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-26 12:00'));
-    service()->punch($user, PunchType::BreakStart);
+    punchService()->punch($user, PunchType::BreakStart);
     Carbon::setTestNow(jst('2026-08-26 12:45'));
-    service()->punch($user, PunchType::BreakEnd);
+    punchService()->punch($user, PunchType::BreakEnd);
     Carbon::setTestNow(jst('2026-08-26 18:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     // 後続打刻が旧セッション(8/25)に刺さらないこと
     expect(Punch::query()->whereDate('work_date', '2026-08-26')->count())->toBe(4)
@@ -358,9 +347,9 @@ test('月末日の日跨ぎ勤務は前月末日の勤務日に帰属する(締�
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-31 22:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-09-01 05:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     expect(Punch::query()->pluck('work_date')->map->toDateString()->unique()->all())
         ->toBe(['2026-08-31']);
@@ -371,9 +360,9 @@ test('翌月が締め済みでも勤務日の月が開いていれば打刻で�
     Closing::factory()->create(['year_month' => '2026-09']);
 
     Carbon::setTestNow(jst('2026-08-31 22:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-09-01 02:00'));
-    $punch = service()->punch($user, PunchType::ClockOut);
+    $punch = punchService()->punch($user, PunchType::ClockOut);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-31');
 });
@@ -382,7 +371,7 @@ test('前月が締め済みでも未完了セッションを残したまま新�
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-31 22:00'));
-    service()->punch($user, PunchType::ClockIn); // 退勤漏れ
+    punchService()->punch($user, PunchType::ClockIn); // 退勤漏れ
 
     // 注: 実運用では未完了勤務が残る月は締められない (state-machines.md の
     // 締めガード。実装6の ClosingService が強制)。ここでは打刻側のガードが
@@ -390,7 +379,7 @@ test('前月が締め済みでも未完了セッションを残したまま新�
     Closing::factory()->create(['year_month' => '2026-08']);
 
     Carbon::setTestNow(jst('2026-09-01 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_date->toDateString())->toBe('2026-09-01');
 });
@@ -399,7 +388,7 @@ test('JST 0:00 ちょうどの変換境界 (UTC 15:00 = JST 翌日 0:00)', funct
     $user = User::factory()->create();
 
     Carbon::setTestNow(Carbon::parse('2026-08-24 15:00:00', 'UTC'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-25');
 });
@@ -408,7 +397,7 @@ test('JST 23:59:59 の変換境界 (UTC 14:59:59 = JST 当日)', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(Carbon::parse('2026-08-24 14:59:59', 'UTC'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-24');
 });
@@ -420,7 +409,7 @@ test('解除後に再締めされた月には打刻できない', function () {
     $closing->update(['closed_at' => now()->addMinutes(5), 'closed_by' => $admin->id]);
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'closed');
 
 test('解除と再締めが同一秒なら後勝ちで締め済み扱い(打刻拒否)', function () {
@@ -435,20 +424,20 @@ test('解除と再締めが同一秒なら後勝ちで締め済み扱い(打刻�
     ]);
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'closed');
 
 test('退勤済セッションの翌日は閾値を待たずに出勤できる(finished に閾値は適用されない)', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 23:50'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     // 最終打刻から20分後だが前日勤務は完了済みのため新勤務日を開始できる
     Carbon::setTestNow(jst('2026-08-26 00:10'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_date->toDateString())->toBe('2026-08-26');
 });
@@ -457,31 +446,31 @@ test('二重退勤は拒否される', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
     Carbon::setTestNow(jst('2026-08-25 18:00'));
-    service()->punch($user, PunchType::ClockOut);
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 })->throws(InvalidPunch::class, 'No open work session');
 
 test('深夜出勤の同一勤務日再出勤は閾値内なら誤打刻として拒否される(ガード順序)', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 00:30'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     // 7.5時間経過(閾値内)→ 同一勤務日ガードより先に誤打刻ガードで拒否
     Carbon::setTestNow(jst('2026-08-25 08:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'mispunch');
 
 test('閾値経過後の再出勤で勤務場所未指定なら未完了セッションから継承する', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn, WorkLocation::Client); // 退勤漏れ
+    punchService()->punch($user, PunchType::ClockIn, WorkLocation::Client); // 退勤漏れ
 
     Carbon::setTestNow(jst('2026-08-26 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_location)->toBe(WorkLocation::Client);
 });
@@ -490,12 +479,12 @@ test('勤務場所の明示指定は前回値より優先される', function ()
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn, WorkLocation::Remote);
+    punchService()->punch($user, PunchType::ClockIn, WorkLocation::Remote);
     Carbon::setTestNow(jst('2026-08-25 18:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     Carbon::setTestNow(jst('2026-08-26 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn, WorkLocation::Client);
+    $punch = punchService()->punch($user, PunchType::ClockIn, WorkLocation::Client);
 
     expect($punch->work_location)->toBe(WorkLocation::Client);
 });
@@ -503,11 +492,11 @@ test('勤務場所の明示指定は前回値より優先される', function ()
 test('勤務場所の既定値は他ユーザーの打刻から漏れない', function () {
     $other = User::factory()->create();
     Carbon::setTestNow(jst('2026-08-25 08:00'));
-    service()->punch($other, PunchType::ClockIn, WorkLocation::Remote);
+    punchService()->punch($other, PunchType::ClockIn, WorkLocation::Remote);
 
     $user = User::factory()->create();
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn);
+    $punch = punchService()->punch($user, PunchType::ClockIn);
 
     expect($punch->work_location)->toBe(WorkLocation::Office);
 });
@@ -516,13 +505,13 @@ test('打刻が拒否された場合は打刻も監査ログも増えない(原�
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-31 22:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     Closing::factory()->create(['year_month' => '2026-08']);
 
     Carbon::setTestNow(jst('2026-09-01 02:00'));
     try {
-        service()->punch($user, PunchType::ClockOut);
+        punchService()->punch($user, PunchType::ClockOut);
     } catch (InvalidPunch) {
         // 期待どおり
     }
@@ -535,7 +524,7 @@ test('監査ログには操作者と打刻内容が記録される', function ()
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    $punch = service()->punch($user, PunchType::ClockIn, WorkLocation::Client);
+    $punch = punchService()->punch($user, PunchType::ClockIn, WorkLocation::Client);
 
     $log = AuditLog::query()->sole();
 
@@ -556,18 +545,18 @@ test('休憩は同一勤務内で複数回取れる', function () {
     $user = User::factory()->create();
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
-    service()->punch($user, PunchType::ClockIn);
+    punchService()->punch($user, PunchType::ClockIn);
 
     foreach ([['12:00', '12:30'], ['15:00', '15:15'], ['17:00', '17:10']] as [$start, $end]) {
         Carbon::setTestNow(jst("2026-08-25 {$start}"));
-        service()->punch($user, PunchType::BreakStart);
+        punchService()->punch($user, PunchType::BreakStart);
         Carbon::setTestNow(jst("2026-08-25 {$end}"));
-        service()->punch($user, PunchType::BreakEnd);
+        punchService()->punch($user, PunchType::BreakEnd);
     }
 
     Carbon::setTestNow(jst('2026-08-25 18:00'));
-    service()->punch($user, PunchType::ClockOut);
+    punchService()->punch($user, PunchType::ClockOut);
 
     expect(Punch::query()->count())->toBe(8)
-        ->and(service()->currentState($user))->toBe(WorkSessionState::Finished);
+        ->and(punchService()->currentState($user))->toBe(WorkSessionState::Finished);
 });
