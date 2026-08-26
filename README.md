@@ -50,6 +50,7 @@ composer run dev     # http://localhost:8000
 - [市場調査](docs/market-research.md) — 主要勤怠SaaSの機能比較・法的要件・スコープの採否判断
 - [ER図](docs/er-diagram.md) — Mermaid によるスキーマ設計と設計メモ
 - [状態遷移](docs/state-machines.md) — 修正申請・月次締め・打刻順序
+- [デザイン方針](docs/design-guidelines.md) — shadcn/ui 準拠・状態表示規約・レスポンシブ原則
 - [ADR(設計判断記録)](docs/adr/) — スタック選定、シングルテナント、打刻を一次データとする方針など
 
 ## 開発プロセス
