@@ -134,12 +134,13 @@ class PunchService
     }
 
     /**
-     * 最新の勤務日に属する勤務セッション。状態導出の対象は常に最新セッション
-     * のみで、過去の未完了セッションは F-10 のアラートが扱う。
-     * work_date を第一キーにするのは、修正申請で反映された過去勤務日の打刻
-     * (punched_at が現在セッションより新しいことがある)に覆い隠されないため。
+     * 最新の勤務日に属する勤務セッション (打刻画面の表示にも使用)。
+     * 状態導出の対象は常に最新セッションのみで、過去の未完了セッションは
+     * F-10 のアラートが扱う。work_date を第一キーにするのは、修正申請で
+     * 反映された過去勤務日の打刻 (punched_at が現在セッションより新しい
+     * ことがある) に覆い隠されないため。
      */
-    private function latestSession(User $user): ?WorkSession
+    public function latestSession(User $user): ?WorkSession
     {
         $lastPunch = Punch::query()
             ->where('user_id', $user->id)

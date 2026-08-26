@@ -37,6 +37,14 @@ final class WorkSession
         );
     }
 
+    /**
+     * @return Collection<int, Punch>
+     */
+    public function punches(): Collection
+    {
+        return $this->punches;
+    }
+
     public function workDate(): CarbonInterface
     {
         return $this->firstPunch()->work_date;
