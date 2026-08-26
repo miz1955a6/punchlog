@@ -1,0 +1,186 @@
+<?php
+
+namespace App\Services;
+
+use App\Domain\Attendance\WorkSession;
+use App\Enums\PunchSource;
+use App\Enums\PunchType;
+use App\Enums\WorkLocation;
+use App\Enums\WorkSessionState;
+use App\Exceptions\InvalidPunch;
+use App\Models\AuditLog;
+use App\Models\Closing;
+use App\Models\Punch;
+use App\Models\User;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * 打刻サービス。時刻は必ずサーバー時刻を用いる (F-01)。
+ * 打刻順序の検証はユーザー行ロックで直列化する (er-diagram.md)。
+ */
+class PunchService
+{
+    public const TIMEZONE = 'Asia/Tokyo';
+
+    public function punch(User $user, PunchType $type, ?WorkLocation $location = null): Punch
+    {
+        return DB::transaction(function () use ($user, $type, $location): Punch {
+            // 同一ユーザーの打刻検証を直列化 (check-then-insert のレース防止)
+            User::query()->whereKey($user->id)->lockForUpdate()->first();
+
+            $now = Carbon::now();
+            $session = $this->latestSession($user);
+
+            $punch = $type === PunchType::ClockIn
+                ? $this->clockIn($user, $session, $now, $location)
+                : $this->continueSession($user, $session, $type, $now);
+
+            $this->recordAudit($user, $punch);
+
+            return $punch;
+        });
+    }
+
+    /**
+     * 現在の勤務状態 (打刻画面の表示用)。
+     */
+    public function currentState(User $user): WorkSessionState
+    {
+        $session = $this->latestSession($user);
+
+        if ($session === null || ! $session->isOpen()) {
+            return WorkSessionState::NotStarted;
+        }
+
+        return $session->state();
+    }
+
+    private function clockIn(User $user, ?WorkSession $session, Carbon $now, ?WorkLocation $location): Punch
+    {
+        $workDate = $this->toWorkDate($now);
+
+        if ($session !== null && $session->isOpen()) {
+            $threshold = (int) config('attendance.reclock_in_after_hours');
+
+            // 8時間以内の再出勤は日跨ぎ勤務中の誤打刻 (state-machines.md)
+            if ($session->lastPunchedAt()->copy()->addHours($threshold)->gt($now)) {
+                throw InvalidPunch::stillWorking();
+            }
+
+            // 同一勤務日の2勤務目は禁止 (深夜出勤の退勤漏れ→同日再出勤)
+            if ($session->workDate()->toDateString() === $workDate) {
+                throw InvalidPunch::secondSessionSameWorkDay();
+            }
+        }
+
+        if ($session !== null && ! $session->isOpen() && $session->workDate()->toDateString() === $workDate) {
+            throw InvalidPunch::alreadyFinishedToday();
+        }
+
+        $this->ensureMonthOpen($workDate);
+
+        return Punch::query()->create([
+            'user_id' => $user->id,
+            'type' => PunchType::ClockIn,
+            'punched_at' => $now,
+            'work_date' => $workDate,
+            'source' => PunchSource::Web,
+            'work_location' => $location ?? $this->defaultLocation($user),
+        ]);
+    }
+
+    private function continueSession(User $user, ?WorkSession $session, PunchType $type, Carbon $now): Punch
+    {
+        if ($session === null || ! $session->isOpen()) {
+            throw InvalidPunch::notWorking();
+        }
+
+        match (true) {
+            $session->state() === WorkSessionState::Working && $type === PunchType::BreakEnd => throw InvalidPunch::notOnBreak(),
+            $session->state() === WorkSessionState::OnBreak && $type === PunchType::BreakStart => throw InvalidPunch::alreadyOnBreak(),
+            $session->state() === WorkSessionState::OnBreak && $type === PunchType::ClockOut => throw InvalidPunch::onBreak(),
+            default => null,
+        };
+
+        // 締め判定は打刻の暦日ではなく勤務日で行う (state-machines.md)
+        $this->ensureMonthOpen($session->workDate()->toDateString());
+
+        return Punch::query()->create([
+            'user_id' => $user->id,
+            'type' => $type,
+            'punched_at' => $now,
+            'work_date' => $session->workDate()->toDateString(),
+            'source' => PunchSource::Web,
+            'work_location' => $session->workLocation(),
+        ]);
+    }
+
+    /**
+     * 最新の打刻が属する勤務セッション。状態導出の対象は常に最新セッション
+     * のみで、過去の未完了セッションは F-10 のアラートが扱う。
+     */
+    private function latestSession(User $user): ?WorkSession
+    {
+        $lastPunch = Punch::query()
+            ->where('user_id', $user->id)
+            ->orderByDesc('punched_at')
+            ->first();
+
+        if ($lastPunch === null) {
+            return null;
+        }
+
+        $punches = Punch::query()
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', $lastPunch->work_date)
+            ->get();
+
+        return WorkSession::fromPunches($punches);
+    }
+
+    private function toWorkDate(Carbon $instant): string
+    {
+        return $instant->copy()->setTimezone(self::TIMEZONE)->toDateString();
+    }
+
+    private function ensureMonthOpen(string $workDate): void
+    {
+        $closing = Closing::query()
+            ->where('year_month', substr($workDate, 0, 7))
+            ->first();
+
+        if ($closing !== null && $closing->isClosed()) {
+            throw InvalidPunch::monthClosed();
+        }
+    }
+
+    private function defaultLocation(User $user): WorkLocation
+    {
+        $lastClockIn = Punch::query()
+            ->where('user_id', $user->id)
+            ->where('type', PunchType::ClockIn)
+            ->orderByDesc('punched_at')
+            ->first();
+
+        return $lastClockIn->work_location ?? WorkLocation::Office;
+    }
+
+    private function recordAudit(User $user, Punch $punch): void
+    {
+        AuditLog::query()->create([
+            'actor_id' => $user->id,
+            'action' => 'punch.created',
+            'auditable_type' => 'punch',
+            'auditable_id' => $punch->id,
+            'after' => [
+                'type' => $punch->type->value,
+                'punched_at' => $punch->punched_at->toIso8601String(),
+                'work_date' => $punch->work_date->toDateString(),
+                'work_location' => $punch->work_location->value,
+                'source' => $punch->source->value,
+            ],
+            'created_at' => Carbon::now(),
+        ]);
+    }
+}
