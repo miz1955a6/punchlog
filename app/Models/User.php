@@ -2,14 +2,18 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
+use App\Enums\Role;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -20,6 +24,9 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string $email
  * @property Carbon|null $email_verified_at
  * @property string $password
+ * @property Role $role
+ * @property int|null $manager_id
+ * @property Carbon|null $deactivated_at
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
@@ -28,11 +35,41 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'manager_id', 'deactivated_at'])]
 class User extends Authenticatable implements PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
+
+    protected static function booted(): void
+    {
+        // 上長設定の整合 (ADR-0009)。SQLite では DB CHECK を張れないため
+        // アプリ層を正とする: 自己参照禁止・循環禁止・指定先ロール制約。
+        static::saving(function (self $user): void {
+            if ($user->manager_id === null || ! $user->isDirty('manager_id')) {
+                return;
+            }
+
+            if ($user->manager_id === $user->id) {
+                throw new InvalidArgumentException('A user cannot be their own manager.');
+            }
+
+            $manager = self::query()->findOrFail($user->manager_id);
+
+            if (! in_array($manager->role, Role::managerCapable(), true)) {
+                throw new InvalidArgumentException('A manager must have the manager or admin role.');
+            }
+
+            $current = $manager;
+            while ($current->manager_id !== null) {
+                if ($current->manager_id === $user->id) {
+                    throw new InvalidArgumentException('Manager assignment would create a cycle.');
+                }
+
+                $current = self::query()->findOrFail($current->manager_id);
+            }
+        });
+    }
 
     /**
      * Get the attributes that should be cast.
@@ -44,7 +81,68 @@ class User extends Authenticatable implements PasskeyUser
         return [
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
+            'role' => Role::class,
+            'deactivated_at' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
         ];
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function manager(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'manager_id');
+    }
+
+    /** @return HasMany<User, $this> */
+    public function subordinates(): HasMany
+    {
+        return $this->hasMany(self::class, 'manager_id');
+    }
+
+    /** @return HasMany<Punch, $this> */
+    public function punches(): HasMany
+    {
+        return $this->hasMany(Punch::class);
+    }
+
+    /** @return HasMany<CorrectionRequest, $this> */
+    public function correctionRequests(): HasMany
+    {
+        return $this->hasMany(CorrectionRequest::class);
+    }
+
+    /** @return HasMany<Assignment, $this> */
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(Assignment::class);
+    }
+
+    /** @param Builder<User> $query */
+    public function scopeActive(Builder $query): void
+    {
+        $query->whereNull('deactivated_at');
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === Role::Admin;
+    }
+
+    public function isManager(): bool
+    {
+        return $this->role === Role::Manager;
+    }
+
+    public function isActive(): bool
+    {
+        return $this->deactivated_at === null;
+    }
+
+    /**
+     * 「部下」は manager_id が直接自分を指すユーザーのみ (ADR-0009)。
+     */
+    public function isManagerOf(User $user): bool
+    {
+        return $user->manager_id !== null && $user->manager_id === $this->id;
     }
 }
