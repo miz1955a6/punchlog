@@ -12,6 +12,7 @@ use App\Models\AuditLog;
 use App\Models\Closing;
 use App\Models\Punch;
 use App\Models\User;
+use App\Support\MonthLock;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -61,7 +62,7 @@ class PunchService
         $workDate = $this->toWorkDate($now);
 
         if ($session !== null && $session->isOpen()) {
-            $threshold = (int) config('attendance.reclock_in_after_hours');
+            $threshold = (float) config('attendance.reclock_in_after_hours');
 
             // 8時間以内の再出勤は日跨ぎ勤務中の誤打刻 (state-machines.md)
             if ($session->lastPunchedAt()->copy()->addHours($threshold)->gt($now)) {
@@ -125,6 +126,7 @@ class PunchService
         $lastPunch = Punch::query()
             ->where('user_id', $user->id)
             ->orderByDesc('punched_at')
+            ->orderByDesc('id')
             ->first();
 
         if ($lastPunch === null) {
@@ -146,8 +148,13 @@ class PunchService
 
     private function ensureMonthOpen(string $workDate): void
     {
+        $yearMonth = substr($workDate, 0, 7);
+
+        // 締め処理との競合を year_month 単位で直列化 (state-machines.md)
+        MonthLock::acquire($yearMonth);
+
         $closing = Closing::query()
-            ->where('year_month', substr($workDate, 0, 7))
+            ->where('year_month', $yearMonth)
             ->first();
 
         if ($closing !== null && $closing->isClosed()) {
@@ -161,6 +168,7 @@ class PunchService
             ->where('user_id', $user->id)
             ->where('type', PunchType::ClockIn)
             ->orderByDesc('punched_at')
+            ->orderByDesc('id')
             ->first();
 
         return $lastClockIn->work_location ?? WorkLocation::Office;
