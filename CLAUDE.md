@@ -26,6 +26,10 @@ npm run build           # Vite ビルド(Feature テストは build 済みアセ
 composer run dev        # 開発サーバ一式 (php artisan dev)
 ```
 
+## 開発プロセス
+
+実装フェーズは [docs/dev-process.md](docs/dev-process.md) の自律運転指針に従う: 1 Issue = 1 PR、TDD、PR前に /code-review(ドメインロジックは boundary-tester エージェントも)、CIパス後のみマージ。サブエージェントは探索・並列実装が Sonnet、批判的レビューが Fable(Haiku不使用)。
+
 ## 開発ルール
 
 - **TDDで進める**: ドメインロジック(時刻計算・状態遷移・締め処理)は必ずテストを先に書き、失敗を確認してから実装する
