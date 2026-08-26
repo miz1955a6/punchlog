@@ -274,6 +274,213 @@ test('論理削除された打刻は集計に入らない(修正で置換され�
         ->and($month->actualMinutes)->toBe(0);
 });
 
+test('深夜帯は config で変更できる', function () {
+    config()->set('attendance.night_shift', ['start' => '23:00', 'end' => '06:00']);
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-03', '22:00', '06:00');
+
+    $day = attendanceCalculator()->forMonth($user, '2026-08')->days->sole();
+
+    expect($day->nightMinutes)->toBe(420); // 23:00〜6:00 の7時間
+});
+
+test('前月側で週40時間を超過した週の翌月分は全て法定外になる', function () {
+    $user = User::factory()->create();
+    // 2026-07-26(日)起算の週: 7/26〜7/31 各8h (金7/31で累計超過) + 8/1(土) 8h
+    foreach (['2026-07-26', '2026-07-27', '2026-07-28', '2026-07-29', '2026-07-30', '2026-07-31', '2026-08-01'] as $date) {
+        punchDay($user, $date, '09:00', '18:00', [['12:00', '13:00']]);
+    }
+
+    $july = attendanceCalculator()->forMonth($user, '2026-07');
+    $august = attendanceCalculator()->forMonth($user, '2026-08');
+
+    // 超過発生日 7/31 は7月に、既超過状態の 8/1 は8月に帰属(締め済み月の不変性)
+    expect($july->days->firstWhere('workDate', '2026-07-31')->overtimeMinutes)->toBe(480)
+        ->and($august->days->firstWhere('workDate', '2026-08-01')->overtimeMinutes)->toBe(480)
+        ->and($august->days->firstWhere('workDate', '2026-08-01')->statutoryMinutes)->toBe(0);
+});
+
+test('週は日曜起算でリセットされる(週7日勤務)', function () {
+    $user = User::factory()->create();
+    // 8/2(日)〜8/8(土) 各8h + 8/9(翌日曜) 8h
+    foreach (['2026-08-02', '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07', '2026-08-08', '2026-08-09'] as $date) {
+        punchDay($user, $date, '09:00', '18:00', [['12:00', '13:00']]);
+    }
+
+    $month = attendanceCalculator()->forMonth($user, '2026-08');
+
+    // 8/7(金)で累計超過 480、8/8(土)も全て週次OT。8/9 は新しい週なので OT 0
+    expect($month->days->firstWhere('workDate', '2026-08-07')->overtimeMinutes)->toBe(480)
+        ->and($month->days->firstWhere('workDate', '2026-08-08')->overtimeMinutes)->toBe(480)
+        ->and($month->days->firstWhere('workDate', '2026-08-09')->overtimeMinutes)->toBe(0)
+        ->and($month->overtimeMinutes)->toBe(960);
+});
+
+test('week_starts_on を monday にすると日曜は前週に属する', function () {
+    config()->set('attendance.statutory.week_starts_on', 'monday');
+    $user = User::factory()->create();
+    // 月曜起算の週 8/3(月)〜8/9(日) 各8h → 土曜・日曜が同一週で週次OT
+    foreach (['2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07', '2026-08-08', '2026-08-09'] as $date) {
+        punchDay($user, $date, '09:00', '18:00', [['12:00', '13:00']]);
+    }
+
+    $month = attendanceCalculator()->forMonth($user, '2026-08');
+
+    // 日曜起算なら 8/9 は新週で OT 0 になるはず。月曜起算なので OT 480
+    expect($month->days->firstWhere('workDate', '2026-08-09')->overtimeMinutes)->toBe(480);
+});
+
+test('月60時間超の境界: ちょうど60時間は超過ゼロ', function () {
+    $user = User::factory()->create();
+    // 平日15日×日次OT240 = 3600分ちょうど
+    $dates = [
+        '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07',
+        '2026-08-10', '2026-08-11', '2026-08-12', '2026-08-13', '2026-08-14',
+        '2026-08-17', '2026-08-18', '2026-08-19', '2026-08-20', '2026-08-21',
+    ];
+    foreach ($dates as $date) {
+        punchDay($user, $date, '09:00', '22:00', [['12:00', '13:00']]);
+    }
+
+    $month = attendanceCalculator()->forMonth($user, '2026-08');
+
+    expect($month->overtimeMinutes)->toBe(3600)
+        ->and($month->overtimeOverSixtyMinutes)->toBe(0);
+});
+
+test('月末日の日跨ぎ勤務の深夜と実労働は前月に帰属し翌月は空', function () {
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-31', '22:00', '05:00');
+
+    $august = attendanceCalculator()->forMonth($user, '2026-08');
+    $september = attendanceCalculator()->forMonth($user, '2026-09');
+
+    expect($august->actualMinutes)->toBe(420)
+        ->and($august->nightMinutes)->toBe(420)
+        ->and($september->days)->toBeEmpty();
+});
+
+test('修正由来 (source=correction) の打刻も集計に算入される', function () {
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-03', '09:00', '18:00', [['12:00', '13:00']]);
+
+    // 退勤 18:00 を修正で 19:00 に置換した想定
+    Punch::query()->where('type', PunchType::ClockOut)->sole()->delete();
+    Punch::factory()->for($user)->type(PunchType::ClockOut)
+        ->at(jst('2026-08-03 19:00')->utc())
+        ->create(['work_date' => '2026-08-03', 'source' => 'correction']);
+
+    $day = attendanceCalculator()->forMonth($user, '2026-08')->days->sole();
+
+    expect($day->actualMinutes)->toBe(540)
+        ->and($day->overtimeMinutes)->toBe(60)
+        ->and($day->incomplete)->toBeFalse();
+});
+
+test('丸め境界: 端数ちょうど30分は切り上げ、端数0はそのまま', function () {
+    config()->set('attendance.rounding.mode', 'monthly_30min');
+
+    $userA = User::factory()->create();
+    punchDay($userA, '2026-08-03', '09:00', '18:30', [['12:00', '13:00']]); // OT 30
+    $userB = User::factory()->create();
+    punchDay($userB, '2026-08-03', '09:00', '20:00', [['12:00', '13:00']]); // OT 120
+
+    expect(attendanceCalculator()->forMonth($userA, '2026-08')->roundedOvertimeMinutes)->toBe(60)
+        ->and(attendanceCalculator()->forMonth($userB, '2026-08')->roundedOvertimeMinutes)->toBe(120);
+});
+
+test('monthly_30min 丸めと60h超区分の合成(内訳の和=合計)', function () {
+    config()->set('attendance.rounding.mode', 'monthly_30min');
+    $user = User::factory()->create();
+    // 平日15日×OT240 (=3600) + 1日 OT59 → 月OT 3659、over60 = 59
+    $dates = [
+        '2026-08-03', '2026-08-04', '2026-08-05', '2026-08-06', '2026-08-07',
+        '2026-08-10', '2026-08-11', '2026-08-12', '2026-08-13', '2026-08-14',
+        '2026-08-17', '2026-08-18', '2026-08-19', '2026-08-20', '2026-08-21',
+    ];
+    foreach ($dates as $date) {
+        punchDay($user, $date, '09:00', '22:00', [['12:00', '13:00']]);
+    }
+    punchDay($user, '2026-08-24', '09:00', '18:59', [['12:00', '13:00']]); // OT 59
+
+    $month = attendanceCalculator()->forMonth($user, '2026-08');
+
+    expect($month->overtimeMinutes)->toBe(3659)
+        ->and($month->overtimeOverSixtyMinutes)->toBe(59)
+        ->and($month->roundedOvertimeOverSixtyMinutes)->toBe(60)  // 59 → 切り上げ
+        ->and($month->roundedOvertimeMinutes)->toBe(3660);        // 3600 + 60
+});
+
+test('休憩が深夜窓の境界と一致するケース', function () {
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-03', '21:00', '24:00', [['22:00', '22:30']]);
+
+    $day = attendanceCalculator()->forMonth($user, '2026-08')->days->sole();
+
+    // 深夜帯 22:00〜24:00 のうち休憩30分を除いた90分
+    expect($day->nightMinutes)->toBe(90)
+        ->and($day->actualMinutes)->toBe(150);
+});
+
+test('勤務端点が深夜帯の境界ちょうどなら深夜ゼロ', function () {
+    $userA = User::factory()->create();
+    punchDay($userA, '2026-08-03', '20:00', '22:00'); // 22:00 終了
+    $userB = User::factory()->create();
+    punchDay($userB, '2026-08-03', '05:00', '09:00'); // 5:00 開始
+
+    expect(attendanceCalculator()->forMonth($userA, '2026-08')->nightMinutes)->toBe(0)
+        ->and(attendanceCalculator()->forMonth($userB, '2026-08')->nightMinutes)->toBe(0);
+});
+
+test('月初が日曜の月は前月分が一切混入しない', function () {
+    $user = User::factory()->create();
+    punchDay($user, '2026-10-31', '09:00', '20:00', [['12:00', '13:00']]); // 前月末(土)
+    punchDay($user, '2026-11-02', '09:00', '18:00', [['12:00', '13:00']]);
+
+    $november = attendanceCalculator()->forMonth($user, '2026-11');
+
+    expect($november->actualMinutes)->toBe(480)
+        ->and($november->overtimeMinutes)->toBe(0);
+});
+
+test('週の途中の未完了日をスキップしても累計は正しく継続する', function () {
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-03', '09:00', '18:00', [['12:00', '13:00']]); // 月 8h
+    punchDay($user, '2026-08-04', '09:00', null);                          // 火 未完了
+    foreach (['2026-08-05', '2026-08-06', '2026-08-07', '2026-08-08'] as $date) {
+        punchDay($user, $date, '09:00', '18:00', [['12:00', '13:00']]);    // 水〜土 8h×4
+    }
+
+    $month = attendanceCalculator()->forMonth($user, '2026-08');
+
+    // 完了5日の base 累計は 2400 ちょうど → 週次OTなし
+    expect($month->overtimeMinutes)->toBe(0)
+        ->and($month->incompleteCount)->toBe(1);
+});
+
+test('秒付き打刻は分未満切り捨てで集計される', function () {
+    $user = User::factory()->create();
+    Punch::factory()->for($user)->type(PunchType::ClockIn)
+        ->at(jst('2026-08-03 09:00:30')->utc())->create(['work_date' => '2026-08-03']);
+    Punch::factory()->for($user)->type(PunchType::ClockOut)
+        ->at(jst('2026-08-03 18:00:20')->utc())->create(['work_date' => '2026-08-03']);
+
+    $day = attendanceCalculator()->forMonth($user, '2026-08')->days->sole();
+
+    // 8時間59分50秒 → 539分
+    expect($day->actualMinutes)->toBe(539);
+});
+
+test('短時間勤務日の法定内はそのままの実労働時間', function () {
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-03', '09:00', '13:00');
+
+    $day = attendanceCalculator()->forMonth($user, '2026-08')->days->sole();
+
+    expect($day->statutoryMinutes)->toBe(240)
+        ->and($day->overtimeMinutes)->toBe(0);
+});
+
 test('他ユーザーの打刻は混入しない', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();

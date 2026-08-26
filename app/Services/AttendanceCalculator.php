@@ -94,6 +94,8 @@ class AttendanceCalculator
     private function summarizeDay(string $date, Collection $punches): array
     {
         $timezone = (string) config('attendance.timezone');
+        // 不変条件: clock_in / clock_out は勤務日ごとに最大1件 (DB部分一意
+        // インデックス+同一勤務日2勤務目の拒否ガードが保証する)
         $clockIn = $punches->firstWhere('type', PunchType::ClockIn);
         $clockOut = $punches->firstWhere('type', PunchType::ClockOut);
         $location = $clockIn !== null
@@ -106,7 +108,7 @@ class AttendanceCalculator
                 'date' => $date,
                 'location' => $location,
                 'clock_in' => $clockIn?->punched_at->toImmutable()->setTimezone($timezone),
-                'clock_out' => null,
+                'clock_out' => $clockOut?->punched_at->toImmutable()->setTimezone($timezone),
                 'break' => 0, 'actual' => 0, 'statutory' => 0, 'overtime' => 0, 'night' => 0,
                 'incomplete' => true,
             ];
@@ -195,19 +197,34 @@ class AttendanceCalculator
     }
 
     /**
-     * 実労働区間と深夜帯 (暦時刻 22:00〜翌5:00) の重なり (ADR-0008 §3)。
+     * 実労働区間と深夜帯 (config night_shift、既定 22:00〜翌5:00) の重なり
+     * (ADR-0008 §3)。深夜帯は日跨ぎ (start > end) を前提とし、タイムゾーンは
+     * DST のない Asia/Tokyo を前提とする (壁時計演算)。
      */
     private function nightMinutes(CarbonImmutable $start, CarbonImmutable $end): int
     {
+        [$startHour, $startMinute] = $this->parseTime((string) config('attendance.night_shift.start'));
+        [$endHour, $endMinute] = $this->parseTime((string) config('attendance.night_shift.end'));
+
         $minutes = 0;
 
-        // 区間が触れる各暦日について [0:00〜5:00) と [22:00〜24:00) の窓と交差を取る
+        // 区間が触れる各暦日について [0:00〜end) と [start〜24:00) の窓と交差を取る
         for ($day = $start->startOfDay(); $day->lte($end); $day = $day->addDay()) {
-            $minutes += $this->overlap($start, $end, $day, $day->setTime(5, 0));
-            $minutes += $this->overlap($start, $end, $day->setTime(22, 0), $day->addDay());
+            $minutes += $this->overlap($start, $end, $day, $day->setTime($endHour, $endMinute));
+            $minutes += $this->overlap($start, $end, $day->setTime($startHour, $startMinute), $day->addDay());
         }
 
         return $minutes;
+    }
+
+    /**
+     * @return array{0: int, 1: int}
+     */
+    private function parseTime(string $time): array
+    {
+        [$hour, $minute] = explode(':', $time);
+
+        return [(int) $hour, (int) $minute];
     }
 
     private function overlap(
