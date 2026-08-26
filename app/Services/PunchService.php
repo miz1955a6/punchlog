@@ -52,20 +52,43 @@ class PunchService
      */
     public function currentState(User $user): WorkSessionState
     {
-        $session = $this->latestSession($user);
+        return $this->stateFor($this->latestSession($user));
+    }
 
+    /**
+     * 取得済みセッションからの状態導出 (追加クエリなし・スナップショット一貫)。
+     */
+    public function stateFor(?WorkSession $session): WorkSessionState
+    {
         if ($session === null) {
             return WorkSessionState::NotStarted;
         }
 
         if (! $session->isOpen()) {
-            // 当日退勤済みは 退勤済 (打刻不可・修正申請のみ)、翌日以降は 未出勤
-            return $session->workDate()->toDateString() === WorkDate::of(Carbon::now())
-                ? WorkSessionState::Finished
-                : WorkSessionState::NotStarted;
+            $today = WorkDate::of(Carbon::now());
+
+            // 「当日」の判定は勤務日または最終打刻の暦日 (日跨ぎ勤務を朝
+            // 退勤した直後も 退勤済 と表示し、誤った再出勤を誘わない)
+            $finishedToday = $session->workDate()->toDateString() === $today
+                || WorkDate::of($session->lastPunchedAt()) === $today;
+
+            return $finishedToday ? WorkSessionState::Finished : WorkSessionState::NotStarted;
         }
 
         return $session->state();
+    }
+
+    /**
+     * 未完了セッションを残したまま新しい勤務日を開始できるか
+     * (state-machines.md の再出勤例外を UI に提示するための判定)。
+     */
+    public function canStartNewDay(WorkSession $session): bool
+    {
+        $threshold = (float) config('attendance.reclock_in_after_hours');
+
+        return $session->isOpen()
+            && ! $session->lastPunchedAt()->copy()->addHours($threshold)->gt(Carbon::now())
+            && $session->workDate()->toDateString() !== WorkDate::of(Carbon::now());
     }
 
     private function clockIn(User $user, ?WorkSession $session, Carbon $now, ?WorkLocation $location): Punch
@@ -134,12 +157,13 @@ class PunchService
     }
 
     /**
-     * 最新の勤務日に属する勤務セッション。状態導出の対象は常に最新セッション
-     * のみで、過去の未完了セッションは F-10 のアラートが扱う。
-     * work_date を第一キーにするのは、修正申請で反映された過去勤務日の打刻
-     * (punched_at が現在セッションより新しいことがある)に覆い隠されないため。
+     * 最新の勤務日に属する勤務セッション (打刻画面の表示にも使用)。
+     * 状態導出の対象は常に最新セッションのみで、過去の未完了セッションは
+     * F-10 のアラートが扱う。work_date を第一キーにするのは、修正申請で
+     * 反映された過去勤務日の打刻 (punched_at が現在セッションより新しい
+     * ことがある) に覆い隠されないため。
      */
-    private function latestSession(User $user): ?WorkSession
+    public function latestSession(User $user): ?WorkSession
     {
         $lastPunch = Punch::query()
             ->where('user_id', $user->id)
