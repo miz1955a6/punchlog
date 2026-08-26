@@ -46,7 +46,51 @@ test('出勤→休憩→休憩戻り→退勤の正常サイクルが記録さ�
         ->and($punches->pluck('work_date')->map->toDateString()->unique()->all())->toBe(['2026-08-25'])
         ->and($punches->pluck('work_location')->unique()->all())->toBe([WorkLocation::Client])
         ->and(AuditLog::query()->where('action', 'punch.created')->count())->toBe(4)
-        ->and(service()->currentState($user))->toBe(WorkSessionState::NotStarted);
+        // 当日中は 退勤済 (打刻不可・修正申請のみを UI に示す)
+        ->and(service()->currentState($user))->toBe(WorkSessionState::Finished);
+});
+
+test('退勤済の翌日は未出勤に戻る', function () {
+    $user = User::factory()->create();
+
+    Carbon::setTestNow(jst('2026-08-25 09:00'));
+    service()->punch($user, PunchType::ClockIn);
+    Carbon::setTestNow(jst('2026-08-25 18:00'));
+    service()->punch($user, PunchType::ClockOut);
+
+    expect(service()->currentState($user))->toBe(WorkSessionState::Finished);
+
+    Carbon::setTestNow(jst('2026-08-26 08:00'));
+    expect(service()->currentState($user))->toBe(WorkSessionState::NotStarted);
+});
+
+test('無効化されたユーザーは打刻できない', function () {
+    $user = User::factory()->deactivated()->create();
+
+    Carbon::setTestNow(jst('2026-08-25 09:00'));
+    service()->punch($user, PunchType::ClockIn);
+})->throws(InvalidPunch::class, 'Deactivated');
+
+test('修正由来の過去勤務日の打刻が現在のセッションを覆い隠さない', function () {
+    $user = User::factory()->create();
+
+    // 8/25 の退勤漏れ → 8/26 09:00 に新セッション開始
+    Carbon::setTestNow(jst('2026-08-25 09:00'));
+    service()->punch($user, PunchType::ClockIn);
+    Carbon::setTestNow(jst('2026-08-26 09:00'));
+    service()->punch($user, PunchType::ClockIn);
+
+    // 修正申請の承認により 8/25 セッションの退勤 (punched_at 8/26 10:00) が反映された想定
+    Punch::factory()->for($user)->type(PunchType::ClockOut)
+        ->at(jst('2026-08-26 10:00')->utc())
+        ->create(['work_date' => '2026-08-25', 'source' => 'correction']);
+
+    // punched_at では修正打刻が最新だが、状態は 8/26 の勤務中セッションから導出される
+    Carbon::setTestNow(jst('2026-08-26 12:00'));
+    expect(service()->currentState($user))->toBe(WorkSessionState::Working);
+    $punch = service()->punch($user, PunchType::BreakStart);
+
+    expect($punch->work_date->toDateString())->toBe('2026-08-26');
 });
 
 test('currentState は打刻列から導出される', function () {
@@ -340,6 +384,9 @@ test('前月が締め済みでも未完了セッションを残したまま新�
     Carbon::setTestNow(jst('2026-08-31 22:00'));
     service()->punch($user, PunchType::ClockIn); // 退勤漏れ
 
+    // 注: 実運用では未完了勤務が残る月は締められない (state-machines.md の
+    // 締めガード。実装6の ClosingService が強制)。ここでは打刻側のガードが
+    // 「新月の出勤を妨げない」ことだけを人工的な状態で検証している。
     Closing::factory()->create(['year_month' => '2026-08']);
 
     Carbon::setTestNow(jst('2026-09-01 09:00'));
@@ -522,5 +569,5 @@ test('休憩は同一勤務内で複数回取れる', function () {
     service()->punch($user, PunchType::ClockOut);
 
     expect(Punch::query()->count())->toBe(8)
-        ->and(service()->currentState($user))->toBe(WorkSessionState::NotStarted);
+        ->and(service()->currentState($user))->toBe(WorkSessionState::Finished);
 });

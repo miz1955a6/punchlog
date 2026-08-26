@@ -48,4 +48,9 @@ class InvalidPunch extends DomainException
     {
         return new self('The month for this work date is closed.');
     }
+
+    public static function userDeactivated(): self
+    {
+        return new self('Deactivated users cannot punch.');
+    }
 }

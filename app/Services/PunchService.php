@@ -27,8 +27,13 @@ class PunchService
     public function punch(User $user, PunchType $type, ?WorkLocation $location = null): Punch
     {
         return DB::transaction(function () use ($user, $type, $location): Punch {
-            // 同一ユーザーの打刻検証を直列化 (check-then-insert のレース防止)
-            User::query()->whereKey($user->id)->lockForUpdate()->first();
+            // 同一ユーザーの打刻検証を直列化 (check-then-insert のレース防止)。
+            // ロック済みの最新行で無効化を判定する (ADR-0009: 無効化=打刻不可)。
+            $user = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
+
+            if (! $user->isActive()) {
+                throw InvalidPunch::userDeactivated();
+            }
 
             $now = Carbon::now();
             $session = $this->latestSession($user);
@@ -50,8 +55,15 @@ class PunchService
     {
         $session = $this->latestSession($user);
 
-        if ($session === null || ! $session->isOpen()) {
+        if ($session === null) {
             return WorkSessionState::NotStarted;
+        }
+
+        if (! $session->isOpen()) {
+            // 当日退勤済みは 退勤済 (打刻不可・修正申請のみ)、翌日以降は 未出勤
+            return $session->workDate()->toDateString() === $this->toWorkDate(Carbon::now())
+                ? WorkSessionState::Finished
+                : WorkSessionState::NotStarted;
         }
 
         return $session->state();
@@ -118,13 +130,16 @@ class PunchService
     }
 
     /**
-     * 最新の打刻が属する勤務セッション。状態導出の対象は常に最新セッション
+     * 最新の勤務日に属する勤務セッション。状態導出の対象は常に最新セッション
      * のみで、過去の未完了セッションは F-10 のアラートが扱う。
+     * work_date を第一キーにするのは、修正申請で反映された過去勤務日の打刻
+     * (punched_at が現在セッションより新しいことがある)に覆い隠されないため。
      */
     private function latestSession(User $user): ?WorkSession
     {
         $lastPunch = Punch::query()
             ->where('user_id', $user->id)
+            ->orderByDesc('work_date')
             ->orderByDesc('punched_at')
             ->orderByDesc('id')
             ->first();
