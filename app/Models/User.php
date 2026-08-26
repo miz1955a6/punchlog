@@ -35,7 +35,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property Carbon|null $updated_at
  */
 #[Fillable(['name', 'email', 'password'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'manager_id', 'deactivated_at'])]
 class User extends Authenticatable implements PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -43,11 +43,30 @@ class User extends Authenticatable implements PasskeyUser
 
     protected static function booted(): void
     {
-        // 自己参照の禁止 (ADR-0009)。SQLite では DB CHECK を張れないため
-        // アプリ層を正とする。循環の検証は保存前に上長チェーンを辿る。
+        // 上長設定の整合 (ADR-0009)。SQLite では DB CHECK を張れないため
+        // アプリ層を正とする: 自己参照禁止・循環禁止・指定先ロール制約。
         static::saving(function (self $user): void {
-            if ($user->manager_id !== null && $user->manager_id === $user->id) {
+            if ($user->manager_id === null || ! $user->isDirty('manager_id')) {
+                return;
+            }
+
+            if ($user->manager_id === $user->id) {
                 throw new InvalidArgumentException('A user cannot be their own manager.');
+            }
+
+            $manager = self::query()->findOrFail($user->manager_id);
+
+            if (! in_array($manager->role, Role::managerCapable(), true)) {
+                throw new InvalidArgumentException('A manager must have the manager or admin role.');
+            }
+
+            $current = $manager;
+            while ($current->manager_id !== null) {
+                if ($current->manager_id === $user->id) {
+                    throw new InvalidArgumentException('Manager assignment would create a cycle.');
+                }
+
+                $current = self::query()->findOrFail($current->manager_id);
             }
         });
     }

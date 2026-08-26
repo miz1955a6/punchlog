@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
 
 /**
  * 常駐先へのアサイン。punches からの FK は張らず、勤務日と期間の突合で
@@ -29,6 +30,32 @@ class Assignment extends Model
     /** @use HasFactory<AssignmentFactory> */
     use HasFactory;
 
+    protected static function booted(): void
+    {
+        // 期間の整合と重複禁止 (er-diagram.md)。DB の CHECK / EXCLUDE は
+        // PostgreSQL のみのため、アプリ層の検証を正とする。
+        static::saving(function (self $assignment): void {
+            if ($assignment->ends_on !== null && $assignment->starts_on->gt($assignment->ends_on)) {
+                throw new InvalidArgumentException('Assignment period is inverted (starts_on > ends_on).');
+            }
+
+            $overlaps = self::query()
+                ->where('user_id', $assignment->user_id)
+                ->when($assignment->exists, fn ($query) => $query->whereKeyNot($assignment->getKey()))
+                ->where(function ($query) use ($assignment): void {
+                    $query->whereNull('ends_on')->orWhere('ends_on', '>=', $assignment->starts_on);
+                })
+                ->when($assignment->ends_on !== null, function ($query) use ($assignment): void {
+                    $query->where('starts_on', '<=', $assignment->ends_on);
+                })
+                ->exists();
+
+            if ($overlaps) {
+                throw new InvalidArgumentException('Assignment period overlaps an existing assignment.');
+            }
+        });
+    }
+
     /**
      * @return array<string, string>
      */
@@ -48,7 +75,10 @@ class Assignment extends Model
 
     public function coversDate(Carbon $date): bool
     {
-        return $date->gte($this->starts_on)
-            && ($this->ends_on === null || $date->lte($this->ends_on));
+        // 日付単位の判定。時刻を持つ Carbon が渡されても日付で比較する。
+        $day = $date->copy()->startOfDay();
+
+        return $day->gte($this->starts_on)
+            && ($this->ends_on === null || $day->lte($this->ends_on));
     }
 }

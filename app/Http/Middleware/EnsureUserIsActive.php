@@ -23,6 +23,10 @@ class EnsureUserIsActive
             $request->session()->invalidate();
             $request->session()->regenerateToken();
 
+            if ($request->expectsJson()) {
+                abort(401);
+            }
+
             return redirect()->route('login');
         }
 

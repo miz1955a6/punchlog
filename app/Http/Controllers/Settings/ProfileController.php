@@ -54,7 +54,9 @@ class ProfileController extends Controller
 
         Auth::logout();
 
-        $user->delete();
+        // 勤怠記録の保存義務(労基法109条)のため物理削除しない。
+        // アカウントは無効化し、打刻・監査ログは残す (ADR-0009)。
+        $user->forceFill(['deactivated_at' => now()])->save();
 
         $request->session()->invalidate();
         $request->session()->regenerateToken();

@@ -41,7 +41,8 @@ class Closing extends Model
 
     public function isClosed(): bool
     {
-        return $this->reopened_at === null || $this->reopened_at->lt($this->closed_at);
+        // 同一秒での「解除→再締め」は後勝ち(締め済み)として扱う。
+        return $this->reopened_at === null || $this->reopened_at->lte($this->closed_at);
     }
 
     /** @return BelongsTo<User, $this> */

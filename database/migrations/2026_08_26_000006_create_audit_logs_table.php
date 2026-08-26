@@ -10,7 +10,7 @@ return new class extends Migration
     {
         Schema::create('audit_logs', function (Blueprint $table) {
             $table->id();
-            $table->foreignId('actor_id')->constrained('users')->restrictOnDelete();
+            $table->foreignId('actor_id')->index()->constrained('users')->restrictOnDelete();
             $table->string('action');
             $table->string('auditable_type');
             $table->unsignedBigInteger('auditable_id');

@@ -61,7 +61,7 @@ class ProfileUpdateTest extends TestCase
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
 
-    public function test_user_can_delete_their_account()
+    public function test_deleting_account_deactivates_the_user_and_keeps_records()
     {
         $user = User::factory()->create();
 
@@ -76,7 +76,9 @@ class ProfileUpdateTest extends TestCase
             ->assertRedirect(route('home'));
 
         $this->assertGuest();
-        $this->assertNull($user->fresh());
+        // 労基法109条の保存義務のため物理削除せず無効化する (ADR-0009)
+        $this->assertNotNull($user->fresh());
+        $this->assertNotNull($user->fresh()->deactivated_at);
     }
 
     public function test_correct_password_must_be_provided_to_delete_account()

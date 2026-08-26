@@ -17,7 +17,7 @@ return new class extends Migration
             $table->date('work_date');
             $table->string('source')->default('web');
             $table->string('work_location');
-            $table->foreignId('correction_request_id')->nullable()
+            $table->foreignId('correction_request_id')->nullable()->index()
                 ->constrained('correction_requests')->restrictOnDelete();
             $table->softDeletes();
             $table->timestamps();

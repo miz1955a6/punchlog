@@ -11,7 +11,7 @@ return new class extends Migration
     {
         Schema::table('users', function (Blueprint $table) {
             $table->string('role')->default('employee')->after('password');
-            $table->foreignId('manager_id')->nullable()->after('role')
+            $table->foreignId('manager_id')->nullable()->after('role')->index()
                 ->constrained('users')->restrictOnDelete();
             $table->timestamp('deactivated_at')->nullable()->after('manager_id');
         });
