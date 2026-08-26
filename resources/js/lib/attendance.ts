@@ -62,3 +62,11 @@ export function minutesToHmm(minutes: number): string {
 
     return `${hours}:${rest}`;
 }
+
+/** 日付を M/D(曜) 表記にする (design-guidelines.md) */
+export function formatMd(date: string): string {
+    const [, m, d] = date.split('-');
+    const weekday = weekdayLabels[new Date(`${date}T00:00:00`).getDay()];
+
+    return `${Number(m)}/${Number(d)}(${weekday})`;
+}

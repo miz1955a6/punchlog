@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\PunchType;
+use App\Enums\WorkLocation;
 use App\Models\Punch;
 use App\Models\User;
 use Illuminate\Support\Carbon;
@@ -38,6 +39,48 @@ test('日跨ぎ勤務中は前日の勤務日のセッションが表示され�
         ->assertInertia(fn (Assert $page) => $page
             ->where('state', 'working')
             ->where('workDate', '2026-08-25'));
+});
+
+test('退勤漏れの翌日は新しい勤務日として表示され、前日分が警告される', function () {
+    $user = User::factory()->create();
+
+    Carbon::setTestNow(jst('2026-08-25 09:00'));
+    punchService()->punch($user, PunchType::ClockIn); // 退勤漏れ
+
+    Carbon::setTestNow(jst('2026-08-26 09:00'));
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('state', 'not_started')       // 出勤ボタンが提示される
+            ->where('workDate', '2026-08-26')
+            ->where('staleSessionDate', '2026-08-25')
+            ->has('punches', 0));
+});
+
+test('日跨ぎ勤務を朝退勤した直後は退勤済と打刻履歴が表示される', function () {
+    $user = User::factory()->create();
+
+    Carbon::setTestNow(jst('2026-08-25 22:00'));
+    punchService()->punch($user, PunchType::ClockIn);
+    Carbon::setTestNow(jst('2026-08-26 07:00'));
+    punchService()->punch($user, PunchType::ClockOut);
+
+    Carbon::setTestNow(jst('2026-08-26 08:00'));
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('state', 'finished')
+            ->where('workDate', '2026-08-25')
+            ->has('punches', 2));
+});
+
+test('退勤漏れ時の出勤の既定勤務場所は前セッションから継承される', function () {
+    $user = User::factory()->create();
+
+    Carbon::setTestNow(jst('2026-08-25 09:00'));
+    punchService()->punch($user, PunchType::ClockIn, WorkLocation::Client);
+
+    Carbon::setTestNow(jst('2026-08-26 09:00'));
+    $this->actingAs($user)->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page->where('defaultLocation', 'client'));
 });
 
 test('打刻POSTで出勤が記録される', function () {

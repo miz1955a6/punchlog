@@ -17,8 +17,9 @@ class AttendanceController extends Controller
         $timezone = (string) config('attendance.timezone');
         $current = CarbonImmutable::now($timezone)->format('Y-m');
 
-        $month = (string) $request->query('month', $current);
-        if (preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) !== 1) {
+        // 配列クエリ (?month[]=) でも 500 にせずフォールバックする
+        $month = $request->query('month', $current);
+        if (! is_string($month) || preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) !== 1) {
             $month = $current;
         }
 

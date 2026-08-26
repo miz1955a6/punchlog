@@ -3,11 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-    minutesToHmm,
-    weekdayLabels,
-    workLocationLabels,
-} from '@/lib/attendance';
+import { formatMd, minutesToHmm, workLocationLabels } from '@/lib/attendance';
 import type { AttendanceDay, AttendanceTotals } from '@/lib/attendance';
 import { index as attendanceIndex } from '@/routes/attendance';
 
@@ -137,8 +133,7 @@ export default function Attendance({
                                         className={`border-b last:border-b-0 ${rowClass(day)}`}
                                     >
                                         <td className="px-4 py-2 whitespace-nowrap">
-                                            {Number(day.date.slice(8))}日(
-                                            {weekdayLabels[day.weekday]})
+                                            {formatMd(day.date)}
                                         </td>
                                         <td className="px-4 py-2">
                                             {day.workLocation ? (

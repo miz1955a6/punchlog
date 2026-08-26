@@ -53,6 +53,22 @@ test('退勤済の翌日は未出勤に戻る', function () {
     expect(punchService()->currentState($user))->toBe(WorkSessionState::NotStarted);
 });
 
+test('日跨ぎ勤務を朝退勤した直後の状態は退勤済(勤務日は前日でも当日打刻)', function () {
+    $user = User::factory()->create();
+
+    Carbon::setTestNow(jst('2026-08-25 22:00'));
+    punchService()->punch($user, PunchType::ClockIn);
+    Carbon::setTestNow(jst('2026-08-26 07:00'));
+    punchService()->punch($user, PunchType::ClockOut);
+
+    Carbon::setTestNow(jst('2026-08-26 09:00'));
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::Finished);
+
+    // 翌日には未出勤に戻る
+    Carbon::setTestNow(jst('2026-08-27 09:00'));
+    expect(punchService()->currentState($user))->toBe(WorkSessionState::NotStarted);
+});
+
 test('無効化されたユーザーは打刻できない', function () {
     $user = User::factory()->deactivated()->create();
 

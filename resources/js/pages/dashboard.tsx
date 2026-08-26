@@ -29,6 +29,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import {
+    formatMd,
     punchTypeLabels,
     stateLabels,
     workLocationLabels,
@@ -46,6 +47,7 @@ type DashboardProps = {
     state: WorkSessionState;
     workDate: string;
     punches: PunchRow[];
+    staleSessionDate: string | null;
     defaultLocation: WorkLocation;
 };
 
@@ -66,9 +68,11 @@ export default function Dashboard({
     state,
     workDate,
     punches,
+    staleSessionDate,
     defaultLocation,
 }: DashboardProps) {
     const { errors } = usePage().props;
+    const errorMessage = errors.punch ?? Object.values(errors)[0];
     const [location, setLocation] = useState<WorkLocation>(defaultLocation);
     const [confirmingClockOut, setConfirmingClockOut] = useState(false);
     const [processing, setProcessing] = useState(false);
@@ -95,7 +99,7 @@ export default function Dashboard({
                 <Card>
                     <CardHeader className="items-center text-center">
                         <p className="text-sm text-muted-foreground">
-                            {workDate} の勤務
+                            {formatMd(workDate)} の勤務
                         </p>
                         <CardTitle>
                             <span
@@ -107,10 +111,19 @@ export default function Dashboard({
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="flex flex-col gap-4">
-                        {errors.punch && (
+                        {errorMessage && (
                             <Alert variant="destructive">
                                 <AlertDescription>
-                                    {errors.punch}
+                                    {errorMessage}
+                                </AlertDescription>
+                            </Alert>
+                        )}
+
+                        {staleSessionDate && (
+                            <Alert>
+                                <AlertDescription>
+                                    {formatMd(staleSessionDate)}{' '}
+                                    の勤務が退勤打刻のないままです。新しい勤務日の出勤はここから行えます。前日分の退勤は修正申請で解消してください。
                                 </AlertDescription>
                             </Alert>
                         )}
@@ -202,7 +215,7 @@ export default function Dashboard({
                     <Card>
                         <CardHeader>
                             <CardTitle className="text-base">
-                                本日の打刻
+                                打刻履歴
                             </CardTitle>
                         </CardHeader>
                         <CardContent>

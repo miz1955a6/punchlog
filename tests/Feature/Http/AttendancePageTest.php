@@ -40,6 +40,15 @@ test('month パラメータが不正なら現在月にフォールバックす�
         ->assertInertia(fn (Assert $page) => $page->where('month', '2026-08'));
 });
 
+test('month パラメータが配列でも500にならず現在月にフォールバックする', function () {
+    $user = User::factory()->create();
+
+    Carbon::setTestNow(jst('2026-08-25 12:00'));
+    $this->actingAs($user)->get(route('attendance.index').'?month[]=2026-08')
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('month', '2026-08'));
+});
+
 test('他ユーザーの勤怠は表示されない', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();
