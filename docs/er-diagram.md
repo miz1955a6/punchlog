@@ -10,6 +10,7 @@ erDiagram
     users ||--o{ users : "上長 (manager)"
     users ||--o{ closings : "締めを実行する"
     users ||--o{ audit_logs : "操作する (actor)"
+    users ||--o{ assignments : "アサインされる"
     correction_requests ||--o{ punches : "承認により生成・更新"
 
     users {
@@ -30,6 +31,7 @@ erDiagram
         timestamp punched_at "UTC保存・JST判定"
         date work_date "所属する勤務日 (JST基準)"
         string source "web | correction"
+        string work_location "office | client | remote"
         bigint correction_request_id FK "修正由来の場合。nullable"
         timestamp deleted_at "論理削除 (修正で無効化)。nullable"
         timestamps created_at_updated_at
@@ -46,6 +48,17 @@ erDiagram
         bigint reviewed_by FK "承認/差戻し者。nullable"
         timestamp reviewed_at "nullable"
         text review_comment "差戻し理由等。nullable"
+        timestamps created_at_updated_at
+    }
+
+    assignments {
+        bigint id PK
+        bigint user_id FK
+        string client_name "常駐先名"
+        date starts_on
+        date ends_on "nullable (継続中)"
+        int settlement_min_hours "精算幅下限。nullable"
+        int settlement_max_hours "精算幅上限。nullable"
         timestamps created_at_updated_at
     }
 
@@ -77,4 +90,5 @@ erDiagram
 - **勤怠(日次・月次)のテーブルは持たない**: 労働時間・残業・深夜はすべて punches からの導出値。集計ロジックはドメインサービスに集約し、テストで固める(締め済み月のスナップショット保存は将来の拡張ポイントとして ADR に記録)
 - **punches.deleted_at**: 修正申請の承認で打刻を「消す」場合も物理削除しない。監査ログと合わせて変更履歴を追跡可能にする
 - **closings は全社単位**: 締めは year_month 単位で全社員に適用(部署別締めはスコープ外)
+- **punches は assignments への外部キーを持たない**: 勤務日とアサイン期間の突合で導出できるため。打刻(事実)がアサイン(契約情報)に依存しない構造を保つことで、アサインの登録漏れ・後日修正があっても打刻は無効にならない([ADR-0007](adr/0007-ses-single-fact-two-views.md))。同一ユーザーのアサイン期間はDB制約とアプリ双方で重複を禁止する
 - **audit_logs は追記専用**: UPDATE / DELETE を発行しない。外部キーには ON DELETE RESTRICT を用い、参照先の消失を防ぐ
