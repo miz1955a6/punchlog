@@ -481,6 +481,69 @@ test('短時間勤務日の法定内はそのままの実労働時間', function
         ->and($day->overtimeMinutes)->toBe(0);
 });
 
+test('深夜帯を跨ぐ区間の秒切り捨ては1回だけ(深夜が実労働を下回らない)', function () {
+    $user = User::factory()->create();
+    // 22:30:40 〜 翌2:30:40 (秒付き・全区間が深夜帯内・0:00跨ぎ)
+    Punch::factory()->for($user)->type(PunchType::ClockIn)
+        ->at(jst('2026-08-03 22:30:40')->utc())->create(['work_date' => '2026-08-03']);
+    Punch::factory()->for($user)->type(PunchType::ClockOut)
+        ->at(jst('2026-08-04 02:30:40')->utc())->create(['work_date' => '2026-08-03']);
+
+    $day = attendanceCalculator()->forMonth($user, '2026-08')->days->sole();
+
+    expect($day->actualMinutes)->toBe(240)
+        ->and($day->nightMinutes)->toBe(240); // 窓ごとの切り捨てだと239になる
+});
+
+test('対になっていない休憩を含む日は確定不能として扱う', function () {
+    $user = User::factory()->create();
+    // 状態機械を経ない不整合データ (修正フローの障害を想定): break_end 欠落
+    Punch::factory()->for($user)->type(PunchType::ClockIn)
+        ->at(jst('2026-08-03 09:00')->utc())->create(['work_date' => '2026-08-03']);
+    Punch::factory()->for($user)->type(PunchType::BreakStart)
+        ->at(jst('2026-08-03 12:00')->utc())->create(['work_date' => '2026-08-03']);
+    Punch::factory()->for($user)->type(PunchType::ClockOut)
+        ->at(jst('2026-08-03 18:00')->utc())->create(['work_date' => '2026-08-03']);
+
+    $day = attendanceCalculator()->forMonth($user, '2026-08')->days->sole();
+
+    // 休憩を無視して9時間払う(過大計上)のではなく、確定不能で修正を促す
+    expect($day->incomplete)->toBeTrue()
+        ->and($day->actualMinutes)->toBe(0);
+});
+
+test('退勤より後の休憩を含む日は確定不能として扱う', function () {
+    $user = User::factory()->create();
+    Punch::factory()->for($user)->type(PunchType::ClockIn)
+        ->at(jst('2026-08-03 09:00')->utc())->create(['work_date' => '2026-08-03']);
+    Punch::factory()->for($user)->type(PunchType::ClockOut)
+        ->at(jst('2026-08-03 18:00')->utc())->create(['work_date' => '2026-08-03']);
+    Punch::factory()->for($user)->type(PunchType::BreakStart)
+        ->at(jst('2026-08-03 18:30')->utc())->create(['work_date' => '2026-08-03']);
+    Punch::factory()->for($user)->type(PunchType::BreakEnd)
+        ->at(jst('2026-08-03 19:00')->utc())->create(['work_date' => '2026-08-03']);
+
+    $day = attendanceCalculator()->forMonth($user, '2026-08')->days->sole();
+
+    expect($day->incomplete)->toBeTrue();
+});
+
+test('日を跨がない深夜帯 config でも正しく判定される', function () {
+    config()->set('attendance.night_shift', ['start' => '18:00', 'end' => '22:00']);
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-03', '09:00', '18:00', [['12:00', '13:00']]);
+    $other = User::factory()->create();
+    punchDay($other, '2026-08-03', '17:00', '23:00');
+
+    // 帯外の通常勤務は深夜0 (窓が1日全体を飲み込まないこと)
+    expect(attendanceCalculator()->forMonth($user, '2026-08')->nightMinutes)->toBe(0)
+        ->and(attendanceCalculator()->forMonth($other, '2026-08')->nightMinutes)->toBe(240);
+});
+
+test('year_month の形式が不正なら例外(ゼロ集計を黙って返さない)', function () {
+    attendanceCalculator()->forMonth(User::factory()->create(), '2026-8');
+})->throws(InvalidArgumentException::class, 'Y-m format');
+
 test('他ユーザーの打刻は混入しない', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();
