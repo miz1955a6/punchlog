@@ -86,6 +86,18 @@ erDiagram
 
 ## 設計メモ
 
+### DB選定と制約・同時実行の方針
+
+- **本番DBは PostgreSQL と確定する**(開発・テストは SQLite)。以下のDB制約は PostgreSQL でのみ有効なため、CI に PostgreSQL ジョブを追加して制約・競合系のテストを実施する。SQLite 上のテストではアプリ層バリデーション+トランザクション内ロックを正とする
+- 二重打刻防止: 部分一意インデックス `UNIQUE (user_id, work_date, type) WHERE deleted_at IS NULL`(clock_in / clock_out に適用。break 系は回数不定のため対象外とし、打刻列検証をユーザー単位の行ロックで直列化する)
+- pending 申請の一意性: `UNIQUE (user_id, work_date) WHERE status = 'pending'`
+- アサイン期間の重複禁止: `EXCLUDE USING gist (user_id WITH =, daterange(starts_on, ends_on, '[]') WITH &&)`(ends_on が null の継続中は無限大として扱う)+ `CHECK (ends_on IS NULL OR starts_on <= ends_on)`
+- 締めと承認・打刻・申請作成の競合: 対象 year_month のアドバイザリロックで直列化する(open が「レコード不在」で表現されるため行ロック対象が存在しない)。closings は 1行/月 を維持し、最新の closed_at / reopened_at のみ保持する(締め⇄解除の履歴は監査ログが持つ)
+- インデックス方針: `punches (user_id, work_date)` 複合インデックス、`closings (year_month)` UK
+- 論理削除の規約: punches の参照は必ず `deleted_at IS NULL` を適用する(モデルのグローバルスコープで強制し、素のクエリビルダ直叩きを禁止する)
+
+### その他
+
 - **punches.work_date**: 日跨ぎ勤務のため「打刻の暦日」と「所属する勤務日」を分離する。出勤打刻の JST 日付を勤務日とし、対応する退勤・休憩打刻は同じ勤務日に紐づける
 - **勤怠(日次・月次)のテーブルは持たない**: 労働時間・残業・深夜はすべて punches からの導出値。集計ロジックはドメインサービスに集約し、テストで固める(締め済み月のスナップショット保存は将来の拡張ポイントとして ADR に記録)
 - **punches.deleted_at**: 修正申請の承認で打刻を「消す」場合も物理削除しない。監査ログと合わせて変更履歴を追跡可能にする
