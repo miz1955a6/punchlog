@@ -42,7 +42,7 @@ Haiku は使用しない(プロジェクト方針)。
 
 - PHP 編集ごとの Pint 自動整形(hook、設定済み)
 - `composer test` = Pint チェック + PHPStan level 8 + Pest(コミット前必須)
-- CI パス後のみマージ(gh pr checks --watch で確認してから gh pr merge)
+- CI パス後のみマージ。`gh pr checks <PR> --watch --fail-fast` を**パイプせずに**実行し、終了コードで合否を判定してからマージする(`| tail` 等のパイプは exit code を握り潰し、fail のままマージする事故につながる — 実装6で実際に発生した教訓)
 - DB 制約(部分一意・EXCLUDE)のテストは CI の PostgreSQL ジョブで実施(ロードマップ8で追加)
 
 ## 実装ロードマップ
