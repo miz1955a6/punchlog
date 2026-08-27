@@ -70,3 +70,23 @@ export function formatMd(date: string): string {
 
     return `${Number(m)}/${Number(d)}(${weekday})`;
 }
+
+export type CorrectionStatus = 'pending' | 'approved' | 'rejected';
+
+export type CorrectionPunchItem = {
+    type: PunchType;
+    punched_at: string;
+    work_location: WorkLocation;
+};
+
+export const correctionStatusLabels: Record<CorrectionStatus, string> = {
+    pending: '承認待ち',
+    approved: '承認済み',
+    rejected: '差戻し',
+};
+
+export const correctionStatusStyles: Record<CorrectionStatus, string> = {
+    pending: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+    approved: 'bg-green-500/15 text-green-600 dark:text-green-400',
+    rejected: 'bg-red-500/15 text-red-600 dark:text-red-400',
+};
