@@ -1,7 +1,6 @@
 import { Head, Link } from '@inertiajs/react';
 import { MonthNav } from '@/components/month-nav';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
     formatMd,
