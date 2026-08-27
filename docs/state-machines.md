@@ -39,6 +39,8 @@ stateDiagram-v2
     closed --> [*]
 ```
 
+状態の永続表現: 締め済み = closings レコードが存在し reopened_at が null。再締めは reopened_at を null に戻す([ADR-0010](adr/0010-closing-state-null-flag.md))。
+
 ### open → closed のガード条件
 
 - 対象月を勤務日とする **pending の修正申請が存在する場合は締め不可**(先に承認または差戻しを促す)。宙に浮く申請を作らないため

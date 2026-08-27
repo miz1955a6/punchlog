@@ -92,7 +92,7 @@ erDiagram
 - 二重打刻防止: 部分一意インデックス `UNIQUE (user_id, work_date, type) WHERE deleted_at IS NULL`(clock_in / clock_out に適用。break 系は回数不定のため対象外とし、打刻列検証をユーザー単位の行ロックで直列化する)
 - pending 申請の一意性: `UNIQUE (user_id, work_date) WHERE status = 'pending'`
 - アサイン期間の重複禁止: `EXCLUDE USING gist (user_id WITH =, daterange(starts_on, ends_on, '[]') WITH &&)`(ends_on が null の継続中は無限大として扱う)+ `CHECK (ends_on IS NULL OR starts_on <= ends_on)`
-- 締めと承認・打刻・申請作成の競合: 対象 year_month のアドバイザリロックで直列化する(open が「レコード不在」で表現されるため行ロック対象が存在しない)。closings は 1行/月 を維持し、最新の closed_at / reopened_at のみ保持する(締め⇄解除の履歴は監査ログが持つ)
+- 締めと承認・打刻・申請作成の競合: 対象 year_month のアドバイザリロックで直列化する(open が「レコード不在」で表現されるため行ロック対象が存在しない)。closings は 1行/月 を維持し、締め済みは「reopened_at が null」で表現する — 再締め時に reopened_at を null に戻す([ADR-0010](adr/0010-closing-state-null-flag.md)。締め⇄解除の履歴は監査ログが持つ)
 - インデックス方針: `punches (user_id, work_date)` 複合インデックス、`closings (year_month)` UK
 - 論理削除の規約: punches の参照は必ず `deleted_at IS NULL` を適用する(モデルのグローバルスコープで強制し、素のクエリビルダ直叩きを禁止する)
 

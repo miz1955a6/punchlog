@@ -37,6 +37,11 @@ class InvalidClosing extends DomainException
         return new self('incomplete_sessions', 'Incomplete work sessions exist in this month.');
     }
 
+    public static function previousMonthReopened(): self
+    {
+        return new self('previous_month_reopened', 'The previous month is reopened and its last week spills into this month; close the previous month first.');
+    }
+
     public static function nextMonthClosed(): self
     {
         return new self('next_month_closed', 'The last week of this month spills into the next month, which is still closed; reopen the next month first.');

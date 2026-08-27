@@ -2,19 +2,17 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Domain\Attendance\WorkDate;
 use App\Exceptions\InvalidClosing;
 use App\Http\Controllers\Controller;
-use App\Models\AuditLog;
 use App\Models\Closing;
 use App\Models\User;
 use App\Services\AttendanceCalculator;
 use App\Services\ClosingService;
+use App\Support\YearMonth;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
-use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -46,7 +44,7 @@ class ClosingController extends Controller
         $user = $this->adminUser($request);
 
         try {
-            $service->close($user, $this->monthParam($request));
+            $service->close($user, $this->requireMonth($request));
         } catch (InvalidClosing $exception) {
             return back()->withErrors(['closing' => __("closing.{$exception->reason}")]);
         }
@@ -59,7 +57,7 @@ class ClosingController extends Controller
         $user = $this->adminUser($request);
 
         try {
-            $service->reopen($user, $this->monthParam($request));
+            $service->reopen($user, $this->requireMonth($request));
         } catch (InvalidClosing $exception) {
             return back()->withErrors(['closing' => __("closing.{$exception->reason}")]);
         }
@@ -71,17 +69,19 @@ class ClosingController extends Controller
      * 給与ソフト連携用の月次集計CSV (F-07)。UTF-8 BOM 付き。
      * 時間外・深夜は丸め適用後の給与用値 (ADR-0008)。
      */
-    public function csv(Request $request, AttendanceCalculator $calculator): HttpResponse
+    public function csv(Request $request, AttendanceCalculator $calculator, ClosingService $service): HttpResponse
     {
         $admin = $this->adminUser($request);
-        $month = $this->monthParam($request);
+        // 個人データの持ち出しと締め操作は黙ったフォールバックをしない (レビュー指摘)
+        $month = $this->requireMonth($request);
 
         $rows = [[
             '社員ID', '氏名', 'メールアドレス', '年月', '実労働(分)', '法定内(分)',
             '時間外60h以内(分)', '時間外60h超(分)', '深夜(分)', '未完了日数',
         ]];
 
-        $users = User::query()->orderBy('id')->get();
+        // 無効化ユーザーも対象に残す (ADR-0009: 保存義務・勤務月の給与支払)
+        $users = User::query()->select(['id', 'name', 'email'])->orderBy('id')->get();
         foreach ($users as $user) {
             $attendance = $calculator->forMonth($user, $month);
             $rows[] = [
@@ -100,25 +100,32 @@ class ClosingController extends Controller
 
         $csv = "\u{FEFF}".implode("\r\n", array_map(
             fn (array $row) => implode(',', array_map(
-                fn (string $value) => '"'.str_replace('"', '""', $value).'"',
+                fn (string $value) => $this->csvCell($value),
                 $row,
             )),
             $rows,
         ))."\r\n";
 
-        // 個人データの持ち出しを追跡する (F-08 / ADR-0009)
-        AuditLog::query()->create([
-            'actor_id' => $admin->id,
-            'action' => 'csv.exported',
-            'auditable_type' => 'closing',
-            'auditable_id' => 0,
-            'after' => ['year_month' => $month, 'rows' => count($rows) - 1],
-        ]);
+        $service->auditCsvExport($admin, $month, count($rows) - 1);
 
         return response($csv, 200, [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => "attachment; filename=\"kintai_{$month}.csv\"",
         ]);
+    }
+
+    /**
+     * CSV セルのエスケープ。引用符の二重化に加え、= + - @ 等で始まる値には
+     * アポストロフィを前置して数式として評価されないようにする
+     * (CSV インジェクション対策。氏名はユーザーが自由に設定できるため)。
+     */
+    private function csvCell(string $value): string
+    {
+        if (preg_match('/^[=+\-@\t\r]/', $value) === 1) {
+            $value = "'".$value;
+        }
+
+        return '"'.str_replace('"', '""', $value).'"';
     }
 
     private function adminUser(Request $request): User
@@ -129,14 +136,26 @@ class ClosingController extends Controller
         return $user;
     }
 
+    /**
+     * 表示用: 不正値は現在月にフォールバックする。
+     */
     private function monthParam(Request $request): string
     {
         $month = $request->query('month') ?? $request->input('month');
 
-        if (! is_string($month) || preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $month) !== 1) {
-            return substr(WorkDate::of(Carbon::now()), 0, 7);
-        }
+        return YearMonth::isValid($month) ? $month : YearMonth::current();
+    }
 
-        return $month;
+    /**
+     * 書き込み・エクスポート用: 不正値は 422 で拒否する(意図しない月を
+     * 締める/持ち出す事故を防ぐ)。
+     */
+    private function requireMonth(Request $request): string
+    {
+        $validated = $request->validate([
+            'month' => ['required', 'string', 'regex:'.YearMonth::PATTERN],
+        ]);
+
+        return $validated['month'];
     }
 }

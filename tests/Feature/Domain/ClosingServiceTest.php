@@ -5,6 +5,7 @@ use App\Exceptions\InvalidClosing;
 use App\Exceptions\InvalidPunch;
 use App\Models\AuditLog;
 use App\Models\Closing;
+use App\Models\Punch;
 use App\Models\User;
 use App\Services\ClosingService;
 use App\Services\CorrectionRequestService;
@@ -120,4 +121,109 @@ test('未完了勤務の件数は勤務日×ユーザー単位で数えられる
     punchDay($userB, '2026-07-31', '09:00', null); // 対象月外
 
     expect(closingService()->incompleteSessionCount('2026-08'))->toBe(2);
+});
+
+test('締め: 前月が解除中でスピルする場合は締められない(迂回防止)', function () {
+    $admin = User::factory()->admin()->create();
+    // 2026-08 の最終週は 9月に食い込む
+    closingService()->close($admin, '2026-08');
+    closingService()->reopen($admin, '2026-08');
+
+    closingService()->close($admin, '2026-09');
+})->throws(InvalidClosing::class, 'close the previous month first');
+
+test('締め: 前月に締め履歴がなければ順序を強制しない(初回運用)', function () {
+    $admin = User::factory()->admin()->create();
+
+    $closing = closingService()->close($admin, '2026-09');
+
+    expect($closing->isClosed())->toBeTrue();
+});
+
+test('解除: 年跨ぎの翌月判定 (12月→翌1月)', function () {
+    Carbon::setTestNow(jst('2027-01-10 10:00'));
+    $admin = User::factory()->admin()->create();
+    // 2026-12-31 は木曜 → 最終週は 2027-01 に食い込む
+    closingService()->close($admin, '2026-12');
+    closingService()->close($admin, '2027-01');
+
+    closingService()->reopen($admin, '2026-12');
+})->throws(InvalidClosing::class, 'reopen the next month');
+
+test('スピル判定: monday 起算では月末日曜の月は食い込まない', function () {
+    config()->set('attendance.statutory.week_starts_on', 'monday');
+    Carbon::setTestNow(jst('2026-06-10 10:00'));
+    $admin = User::factory()->admin()->create();
+    // 2026-05-31 は日曜 = monday 起算の週の最終日
+    closingService()->close($admin, '2026-05');
+    closingService()->close($admin, '2026-06');
+
+    $closing = closingService()->reopen($admin, '2026-05');
+
+    expect($closing->isClosed())->toBeFalse();
+});
+
+test('未完了判定: 論理削除された退勤は無いものとして数える', function () {
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-25', '09:00', '18:00');
+
+    expect(closingService()->incompleteSessionCount('2026-08'))->toBe(0);
+
+    Punch::query()->where('type', PunchType::ClockOut)->sole()->delete();
+
+    expect(closingService()->incompleteSessionCount('2026-08'))->toBe(1);
+});
+
+test('未完了判定: 月境界ちょうどの勤務日を含み、隣月は含まない', function () {
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-01', '09:00', null);
+    punchDay($user, '2026-08-31', '09:00', null);
+    $other = User::factory()->create();
+    punchDay($other, '2026-07-31', '09:00', null);
+    punchDay($other, '2026-09-01', '09:00', null);
+
+    expect(closingService()->incompleteSessionCount('2026-08'))->toBe(2);
+});
+
+test('処理済みの申請は締めをブロックしない', function () {
+    $admin = User::factory()->admin()->create();
+    $manager = User::factory()->manager()->create();
+    $user = User::factory()->managedBy($manager)->create();
+    $service = app(CorrectionRequestService::class);
+
+    $approved = $service->submit($user, '2026-08-24', [
+        ['type' => 'clock_in', 'punched_at' => '2026-08-24 09:00', 'work_location' => 'office'],
+        ['type' => 'clock_out', 'punched_at' => '2026-08-24 18:00', 'work_location' => 'office'],
+    ], '承認される');
+    $service->approve($manager, $approved);
+
+    $rejected = $service->submit($user, '2026-08-25', [
+        ['type' => 'clock_in', 'punched_at' => '2026-08-25 09:00', 'work_location' => 'office'],
+        ['type' => 'clock_out', 'punched_at' => '2026-08-25 18:00', 'work_location' => 'office'],
+    ], '差戻される');
+    $service->reject($manager, $rejected, '確認して');
+
+    $closing = closingService()->close($admin, '2026-08');
+
+    expect($closing->isClosed())->toBeTrue();
+});
+
+test('無効化されたユーザーの未完了勤務も締めをブロックする (ADR-0009)', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+    punchDay($user, '2026-08-25', '09:00', null);
+    $user->forceFill(['deactivated_at' => now()])->save();
+
+    closingService()->close($admin, '2026-08');
+})->throws(InvalidClosing::class, 'Incomplete');
+
+test('解除の監査ログに解除者と解除時刻が記録される', function () {
+    $admin = User::factory()->admin()->create();
+    closingService()->close($admin, '2026-08');
+    closingService()->reopen($admin, '2026-08');
+
+    $log = AuditLog::query()->where('action', 'closing.reopened')->sole();
+
+    expect($log->actor_id)->toBe($admin->id)
+        ->and($log->after['reopened_at'])->not->toBeNull();
 });

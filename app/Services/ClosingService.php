@@ -26,11 +26,25 @@ class ClosingService
     public function close(User $admin, string $yearMonth): Closing
     {
         return DB::transaction(function () use ($admin, $yearMonth): Closing {
-            MonthLock::acquire($yearMonth);
+            $previous = $this->previousMonth($yearMonth);
+            $previousSpills = $this->lastWeekSpillsIntoNextMonth($previous);
+
+            // 前月ガードが関わる場合は前月ロックも取り、reopen(前月) と直列化する。
+            // デッドロック防止のため常に月の昇順で取得する
+            $this->acquireOrdered($previousSpills ? [$previous, $yearMonth] : [$yearMonth]);
 
             $closing = Closing::query()->where('year_month', $yearMonth)->lockForUpdate()->first();
             if ($closing !== null && $closing->isClosed()) {
                 throw InvalidClosing::alreadyClosed();
+            }
+
+            // 対称スピルガード: 前月が「締め解除中」のままこの月を締めると、
+            // 前月最終週の週40h判定がこの月の労働で変動し得る (ADR-0008)
+            if ($previousSpills) {
+                $previousClosing = Closing::query()->where('year_month', $previous)->first();
+                if ($previousClosing !== null && ! $previousClosing->isClosed()) {
+                    throw InvalidClosing::previousMonthReopened();
+                }
             }
 
             if ($this->pendingCorrectionCount($yearMonth) > 0) {
@@ -66,7 +80,10 @@ class ClosingService
     public function reopen(User $admin, string $yearMonth): Closing
     {
         return DB::transaction(function () use ($admin, $yearMonth): Closing {
-            MonthLock::acquire($yearMonth);
+            $spills = $this->lastWeekSpillsIntoNextMonth($yearMonth);
+
+            // 翌月ガードが関わる場合は翌月ロックも取り、close(翌月) と直列化する
+            $this->acquireOrdered($spills ? [$yearMonth, $this->nextMonth($yearMonth)] : [$yearMonth]);
 
             $closing = Closing::query()->where('year_month', $yearMonth)->lockForUpdate()->first();
             if ($closing === null || ! $closing->isClosed()) {
@@ -75,8 +92,7 @@ class ClosingService
 
             // 週40h集計は週単位のため、最終週が翌月に食い込む場合は翌月が
             // 開いていることを要求する (ADR-0008 締め解除の運用注意を強制)
-            if ($this->lastWeekSpillsIntoNextMonth($yearMonth)
-                && Closing::isMonthClosed($this->nextMonth($yearMonth))) {
+            if ($spills && Closing::isMonthClosed($this->nextMonth($yearMonth))) {
                 throw InvalidClosing::nextMonthClosed();
             }
 
@@ -86,6 +102,21 @@ class ClosingService
 
             return $closing;
         });
+    }
+
+    /**
+     * 個人データの持ち出しの記録 (F-08 / ADR-0009)。単一レコードを指さない
+     * イベントのため、独立した auditable_type で記録する。
+     */
+    public function auditCsvExport(User $admin, string $yearMonth, int $rowCount): void
+    {
+        AuditLog::query()->create([
+            'actor_id' => $admin->id,
+            'action' => 'csv.exported',
+            'auditable_type' => 'csv_export',
+            'auditable_id' => 0,
+            'after' => ['year_month' => $yearMonth, 'rows' => $rowCount],
+        ]);
     }
 
     public function pendingCorrectionCount(string $yearMonth): int
@@ -136,12 +167,30 @@ class ClosingService
         return CarbonImmutable::parse("{$yearMonth}-01")->addMonth()->format('Y-m');
     }
 
+    private function previousMonth(string $yearMonth): string
+    {
+        return CarbonImmutable::parse("{$yearMonth}-01")->subMonth()->format('Y-m');
+    }
+
+    /**
+     * @param  array<int, string>  $yearMonths
+     */
+    private function acquireOrdered(array $yearMonths): void
+    {
+        sort($yearMonths); // 'Y-m' は辞書順=時系列順
+        foreach ($yearMonths as $yearMonth) {
+            MonthLock::acquire($yearMonth);
+        }
+    }
+
     private function lastWeekSpillsIntoNextMonth(string $yearMonth): bool
     {
         $monthEnd = CarbonImmutable::parse("{$yearMonth}-01", (string) config('attendance.timezone'))->endOfMonth();
+        // AttendanceCalculator と同じく、不正値は黙って週起算を変えず例外にする
         $weekStartDay = match ((string) config('attendance.statutory.week_starts_on')) {
+            'sunday' => CarbonInterface::SUNDAY,
             'monday' => CarbonInterface::MONDAY,
-            default => CarbonInterface::SUNDAY,
+            default => throw new \InvalidArgumentException('attendance.statutory.week_starts_on must be sunday or monday.'),
         };
 
         // 月末日が週の最終日でなければ、その週は翌月に食い込む

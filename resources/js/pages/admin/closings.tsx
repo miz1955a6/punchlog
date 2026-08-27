@@ -1,12 +1,7 @@
-import { Head, Link, router, usePage } from '@inertiajs/react';
-import {
-    ChevronLeft,
-    ChevronRight,
-    Download,
-    Lock,
-    LockOpen,
-} from 'lucide-react';
+import { Head, router, usePage } from '@inertiajs/react';
+import { Download, Lock, LockOpen } from 'lucide-react';
 import { useState } from 'react';
+import { MonthNav } from '@/components/month-nav';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -19,6 +14,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import { monthTitle } from '@/lib/attendance';
 import {
     close as closingsClose,
     csv as closingsCsv,
@@ -35,12 +31,6 @@ type ClosingsProps = {
     pendingCount: number;
     incompleteCount: number;
 };
-
-function monthTitle(month: string): string {
-    const [year, m] = month.split('-');
-
-    return `${year}年${Number(m)}月`;
-}
 
 export default function Closings({
     month,
@@ -66,8 +56,11 @@ export default function Closings({
             { month },
             {
                 preserveScroll: true,
-                onSuccess: () => setConfirming(null),
-                onFinish: () => setProcessing(false),
+                // エラー時もダイアログを閉じ、ページ上のエラーAlertを見せる
+                onFinish: () => {
+                    setProcessing(false);
+                    setConfirming(null);
+                },
             },
         );
     };
@@ -80,36 +73,14 @@ export default function Closings({
                     <h1 className="text-xl font-semibold">
                         {monthTitle(month)} の締め
                     </h1>
-                    <div className="flex items-center gap-2">
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            asChild
-                            aria-label="前の月"
-                        >
-                            <Link
-                                href={closingsIndex({
-                                    query: { month: prevMonth },
-                                })}
-                            >
-                                <ChevronLeft className="size-4" />
-                            </Link>
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            asChild
-                            aria-label="次の月"
-                        >
-                            <Link
-                                href={closingsIndex({
-                                    query: { month: nextMonth },
-                                })}
-                            >
-                                <ChevronRight className="size-4" />
-                            </Link>
-                        </Button>
-                    </div>
+                    <MonthNav
+                        prevHref={closingsIndex({
+                            query: { month: prevMonth },
+                        })}
+                        nextHref={closingsIndex({
+                            query: { month: nextMonth },
+                        })}
+                    />
                 </div>
 
                 {errors.closing && (
