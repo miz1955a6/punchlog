@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatMd, minutesToHmm, workLocationLabels } from '@/lib/attendance';
 import type { AttendanceDay, AttendanceTotals } from '@/lib/attendance';
 import { index as attendanceIndex } from '@/routes/attendance';
+import { create as correctionsCreate } from '@/routes/corrections';
 
 type AttendanceProps = {
     month: string;
@@ -151,9 +152,17 @@ export default function Attendance({
                                         </td>
                                         <td className="px-4 py-2 text-right font-mono tabular-nums">
                                             {day.incomplete ? (
-                                                <Badge variant="destructive">
-                                                    退勤なし
-                                                </Badge>
+                                                <Link
+                                                    href={correctionsCreate({
+                                                        query: {
+                                                            date: day.date,
+                                                        },
+                                                    })}
+                                                >
+                                                    <Badge variant="destructive">
+                                                        退勤なし → 修正申請
+                                                    </Badge>
+                                                </Link>
                                             ) : (
                                                 (day.clockOut ?? '—')
                                             )}

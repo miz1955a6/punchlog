@@ -39,6 +39,13 @@ class Closing extends Model
         ];
     }
 
+    public static function isMonthClosed(string $yearMonth): bool
+    {
+        $closing = self::query()->where('year_month', $yearMonth)->first();
+
+        return $closing !== null && $closing->isClosed();
+    }
+
     public function isClosed(): bool
     {
         // 同一秒での「解除→再締め」は後勝ち(締め済み)として扱う。

@@ -7,6 +7,7 @@ use Database\Factories\CorrectionRequestFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
@@ -17,8 +18,8 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $user_id
  * @property Carbon $work_date
- * @property array<int, array<string, string>> $before_punches
- * @property array<int, array<string, string>> $after_punches
+ * @property array<int, array{type: string, punched_at: string, work_location: string}> $before_punches
+ * @property array<int, array{type: string, punched_at: string, work_location: string}> $after_punches
  * @property string $reason
  * @property CorrectionRequestStatus $status
  * @property int|null $reviewed_by
@@ -51,6 +52,14 @@ class CorrectionRequest extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * 申請者。FK (RESTRICT) により必ず存在するため非 null で返す。
+     */
+    public function requester(): User
+    {
+        return $this->user ?? throw (new ModelNotFoundException)->setModel(User::class, [$this->user_id]);
     }
 
     /** @return BelongsTo<User, $this> */

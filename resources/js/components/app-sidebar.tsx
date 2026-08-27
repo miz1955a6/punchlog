@@ -1,5 +1,5 @@
-import { Link } from '@inertiajs/react';
-import { CalendarDays, Clock } from 'lucide-react';
+import { Link, usePage } from '@inertiajs/react';
+import { CalendarDays, CheckSquare, Clock, FilePen } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -13,23 +13,42 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { index as approvalsIndex } from '@/routes/approvals';
 import { index as attendanceIndex } from '@/routes/attendance';
+import { index as correctionsIndex } from '@/routes/corrections';
 import type { NavItem } from '@/types';
 
-const mainNavItems: NavItem[] = [
-    {
-        title: '打刻',
-        href: dashboard(),
-        icon: Clock,
-    },
-    {
-        title: '勤怠',
-        href: attendanceIndex(),
-        icon: CalendarDays,
-    },
-];
-
 export function AppSidebar() {
+    const { auth } = usePage().props;
+
+    const mainNavItems: NavItem[] = [
+        {
+            title: '打刻',
+            href: dashboard(),
+            icon: Clock,
+        },
+        {
+            title: '勤怠',
+            href: attendanceIndex(),
+            icon: CalendarDays,
+        },
+        {
+            title: '修正申請',
+            href: correctionsIndex(),
+            icon: FilePen,
+        },
+        // 承認メニューは F-02 の閲覧境界を持つロールのみ (ADR-0009)
+        ...(auth.user.role !== 'employee'
+            ? [
+                  {
+                      title: '承認',
+                      href: approvalsIndex(),
+                      icon: CheckSquare,
+                  },
+              ]
+            : []),
+    ];
+
     return (
         <Sidebar collapsible="icon" variant="inset">
             <SidebarHeader>

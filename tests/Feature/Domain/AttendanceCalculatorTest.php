@@ -10,34 +10,6 @@ function attendanceCalculator(): AttendanceCalculator
     return app(AttendanceCalculator::class);
 }
 
-/**
- * 1勤務日分の打刻を作成する。時刻が直前の時刻より前なら翌日として扱う(日跨ぎ)。
- *
- * @param  array<int, array{0: string, 1: string}>  $breaks
- */
-function punchDay(User $user, string $date, string $in, ?string $out, array $breaks = []): void
-{
-    $cursor = jst("{$date} {$in}");
-    $make = function (PunchType $type, string $time) use ($user, $date, &$cursor): void {
-        $at = jst("{$date} {$time}");
-        while ($at->lt($cursor)) {
-            $at = $at->addDay();
-        }
-        $cursor = $at->copy();
-        Punch::factory()->for($user)->type($type)->at($at->utc())
-            ->create(['work_date' => $date]);
-    };
-
-    $make(PunchType::ClockIn, $in);
-    foreach ($breaks as [$start, $end]) {
-        $make(PunchType::BreakStart, $start);
-        $make(PunchType::BreakEnd, $end);
-    }
-    if ($out !== null) {
-        $make(PunchType::ClockOut, $out);
-    }
-}
-
 test('基本: 休憩控除後の実労働と日8時間超の法定外', function () {
     $user = User::factory()->create();
     punchDay($user, '2026-08-03', '09:00', '18:15', [['12:00', '13:00']]);
