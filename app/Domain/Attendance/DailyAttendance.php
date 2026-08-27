@@ -13,7 +13,7 @@ final readonly class DailyAttendance
 {
     public function __construct(
         public string $workDate,
-        public ?WorkLocation $workLocation,
+        public WorkLocation $workLocation,
         public ?CarbonImmutable $clockInAt,
         public ?CarbonImmutable $clockOutAt,
         public int $breakMinutes,

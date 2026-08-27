@@ -1,0 +1,402 @@
+import { Head, router, usePage } from '@inertiajs/react';
+import { Download, Pencil, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+    Dialog,
+    DialogContent,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { formatMd } from '@/lib/attendance';
+import {
+    index as assignmentsIndex,
+    report as assignmentsReport,
+    store as assignmentsStore,
+    update as assignmentsUpdate,
+} from '@/routes/admin/assignments';
+
+type AssignmentRow = {
+    id: number;
+    clientName: string;
+    startsOn: string;
+    endsOn: string | null;
+    settlementMinHours: number | null;
+    settlementMaxHours: number | null;
+};
+
+type UserRow = {
+    id: number;
+    name: string;
+    assignments: AssignmentRow[];
+};
+
+type AssignmentsProps = {
+    users: UserRow[];
+    currentMonth: string;
+};
+
+type FormState = {
+    userId: string;
+    clientName: string;
+    startsOn: string;
+    endsOn: string;
+    minHours: string;
+    maxHours: string;
+};
+
+const emptyForm = (month: string): FormState => ({
+    userId: '',
+    clientName: '',
+    startsOn: `${month}-01`,
+    endsOn: '',
+    minHours: '140',
+    maxHours: '180',
+});
+
+export default function Assignments({ users, currentMonth }: AssignmentsProps) {
+    const { errors } = usePage().props;
+    const [creating, setCreating] = useState(false);
+    const [editing, setEditing] = useState<AssignmentRow | null>(null);
+    const [form, setForm] = useState<FormState>(emptyForm(currentMonth));
+    const [processing, setProcessing] = useState(false);
+
+    const patch = (changes: Partial<FormState>) =>
+        setForm((prev) => ({ ...prev, ...changes }));
+
+    const errorMessage = errors.assignment ?? Object.values(errors)[0];
+
+    const submitCreate = () => {
+        setProcessing(true);
+        router.post(
+            assignmentsStore().url,
+            {
+                user_id: Number(form.userId),
+                client_name: form.clientName,
+                starts_on: form.startsOn,
+                ends_on: form.endsOn || null,
+                settlement_min_hours:
+                    form.minHours === '' ? null : Number(form.minHours),
+                settlement_max_hours:
+                    form.maxHours === '' ? null : Number(form.maxHours),
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => {
+                    setCreating(false);
+                    setForm(emptyForm(currentMonth));
+                },
+                onFinish: () => setProcessing(false),
+            },
+        );
+    };
+
+    const submitUpdate = () => {
+        if (!editing) {
+            return;
+        }
+
+        setProcessing(true);
+        router.patch(
+            assignmentsUpdate({ assignment: editing.id }).url,
+            {
+                client_name: form.clientName,
+                ends_on: form.endsOn || null,
+                settlement_min_hours:
+                    form.minHours === '' ? null : Number(form.minHours),
+                settlement_max_hours:
+                    form.maxHours === '' ? null : Number(form.maxHours),
+            },
+            {
+                preserveScroll: true,
+                onSuccess: () => setEditing(null),
+                onFinish: () => setProcessing(false),
+            },
+        );
+    };
+
+    const startEditing = (assignment: AssignmentRow) => {
+        setForm({
+            userId: '',
+            clientName: assignment.clientName,
+            startsOn: assignment.startsOn,
+            endsOn: assignment.endsOn ?? '',
+            minHours: assignment.settlementMinHours?.toString() ?? '',
+            maxHours: assignment.settlementMaxHours?.toString() ?? '',
+        });
+        setEditing(assignment);
+    };
+
+    return (
+        <>
+            <Head title="アサイン管理" />
+            <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-4">
+                <div className="flex items-center justify-between">
+                    <h1 className="text-xl font-semibold">アサイン管理</h1>
+                    <Button
+                        onClick={() => {
+                            setForm(emptyForm(currentMonth));
+                            setCreating(true);
+                        }}
+                    >
+                        <Plus className="size-4" /> 新規アサイン
+                    </Button>
+                </div>
+
+                {errorMessage && (
+                    <Alert variant="destructive">
+                        <AlertDescription>{errorMessage}</AlertDescription>
+                    </Alert>
+                )}
+
+                {users.map((user) => (
+                    <Card key={user.id}>
+                        <CardHeader>
+                            <CardTitle className="text-base">
+                                {user.name}
+                            </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                            {user.assignments.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">
+                                    アサインなし(社内勤務)
+                                </p>
+                            ) : (
+                                <ul className="flex flex-col gap-2 text-sm">
+                                    {user.assignments.map((assignment) => (
+                                        <li
+                                            key={assignment.id}
+                                            className="flex flex-wrap items-center justify-between gap-2"
+                                        >
+                                            <span className="flex items-center gap-2">
+                                                <Badge variant="outline">
+                                                    {assignment.clientName}
+                                                </Badge>
+                                                <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                                                    {formatMd(
+                                                        assignment.startsOn,
+                                                    )}
+                                                    〜
+                                                    {assignment.endsOn
+                                                        ? formatMd(
+                                                              assignment.endsOn,
+                                                          )
+                                                        : ''}
+                                                </span>
+                                                {assignment.settlementMinHours !==
+                                                    null &&
+                                                    assignment.settlementMaxHours !==
+                                                        null && (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            精算{' '}
+                                                            {
+                                                                assignment.settlementMinHours
+                                                            }
+                                                            〜
+                                                            {
+                                                                assignment.settlementMaxHours
+                                                            }
+                                                            h
+                                                        </span>
+                                                    )}
+                                            </span>
+                                            <span className="flex items-center gap-1">
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    aria-label="編集"
+                                                    onClick={() =>
+                                                        startEditing(assignment)
+                                                    }
+                                                >
+                                                    <Pencil className="size-4" />
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    asChild
+                                                >
+                                                    <a
+                                                        href={
+                                                            assignmentsReport(
+                                                                {
+                                                                    assignment:
+                                                                        assignment.id,
+                                                                },
+                                                                {
+                                                                    query: {
+                                                                        month: currentMonth,
+                                                                    },
+                                                                },
+                                                            ).url
+                                                        }
+                                                    >
+                                                        <Download className="size-4" />{' '}
+                                                        勤務表
+                                                    </a>
+                                                </Button>
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </CardContent>
+                    </Card>
+                ))}
+            </div>
+
+            <Dialog
+                open={creating || editing !== null}
+                onOpenChange={(open) => {
+                    if (!open) {
+                        setCreating(false);
+                        setEditing(null);
+                    }
+                }}
+            >
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>
+                            {editing ? 'アサインを編集' : '新規アサイン'}
+                        </DialogTitle>
+                    </DialogHeader>
+                    <div className="flex flex-col gap-3">
+                        {creating && (
+                            <div className="flex flex-col gap-2">
+                                <Label>社員</Label>
+                                <Select
+                                    value={form.userId}
+                                    onValueChange={(value) =>
+                                        patch({ userId: value })
+                                    }
+                                >
+                                    <SelectTrigger aria-label="社員">
+                                        <SelectValue placeholder="選択してください" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {users.map((user) => (
+                                            <SelectItem
+                                                key={user.id}
+                                                value={String(user.id)}
+                                            >
+                                                {user.name}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        )}
+                        <div className="flex flex-col gap-2">
+                            <Label htmlFor="client-name">常駐先名</Label>
+                            <Input
+                                id="client-name"
+                                value={form.clientName}
+                                onChange={(event) =>
+                                    patch({ clientName: event.target.value })
+                                }
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="flex flex-col gap-2">
+                                <Label htmlFor="starts-on">開始日</Label>
+                                <Input
+                                    id="starts-on"
+                                    type="date"
+                                    value={form.startsOn}
+                                    disabled={editing !== null}
+                                    onChange={(event) =>
+                                        patch({ startsOn: event.target.value })
+                                    }
+                                />
+                            </div>
+                            <div className="flex flex-col gap-2">
+                                <Label htmlFor="ends-on">
+                                    終了日(空欄=継続中)
+                                </Label>
+                                <Input
+                                    id="ends-on"
+                                    type="date"
+                                    value={form.endsOn}
+                                    onChange={(event) =>
+                                        patch({ endsOn: event.target.value })
+                                    }
+                                />
+                            </div>
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <div className="flex flex-col gap-2">
+                                <Label htmlFor="min-hours">
+                                    精算下限(時間)
+                                </Label>
+                                <Input
+                                    id="min-hours"
+                                    type="number"
+                                    value={form.minHours}
+                                    onChange={(event) =>
+                                        patch({ minHours: event.target.value })
+                                    }
+                                />
+                            </div>
+                            <div className="flex flex-col gap-2">
+                                <Label htmlFor="max-hours">
+                                    精算上限(時間)
+                                </Label>
+                                <Input
+                                    id="max-hours"
+                                    type="number"
+                                    value={form.maxHours}
+                                    onChange={(event) =>
+                                        patch({ maxHours: event.target.value })
+                                    }
+                                />
+                            </div>
+                        </div>
+                    </div>
+                    <DialogFooter>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setCreating(false);
+                                setEditing(null);
+                            }}
+                        >
+                            キャンセル
+                        </Button>
+                        <Button
+                            disabled={
+                                processing ||
+                                (creating && form.userId === '') ||
+                                form.clientName.trim() === ''
+                            }
+                            onClick={editing ? submitUpdate : submitCreate}
+                        >
+                            {editing ? '保存する' : '登録する'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+        </>
+    );
+}
+
+Assignments.layout = {
+    breadcrumbs: [
+        {
+            title: 'アサイン管理',
+            href: assignmentsIndex(),
+        },
+    ],
+};

@@ -1,5 +1,13 @@
 import { Link, usePage } from '@inertiajs/react';
-import { CalendarDays, CheckSquare, Clock, FilePen, Lock } from 'lucide-react';
+import {
+    Briefcase,
+    CalendarDays,
+    CheckSquare,
+    Clock,
+    FilePen,
+    Lock,
+    TriangleAlert,
+} from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -13,7 +21,9 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { index as assignmentsIndex } from '@/routes/admin/assignments';
 import { index as closingsIndex } from '@/routes/admin/closings';
+import { index as alertsIndex } from '@/routes/alerts';
 import { index as approvalsIndex } from '@/routes/approvals';
 import { index as attendanceIndex } from '@/routes/attendance';
 import { index as correctionsIndex } from '@/routes/corrections';
@@ -46,6 +56,11 @@ export function AppSidebar() {
                       href: approvalsIndex(),
                       icon: CheckSquare,
                   },
+                  {
+                      title: 'アラート',
+                      href: alertsIndex(),
+                      icon: TriangleAlert,
+                  },
               ]
             : []),
         ...(auth.user.role === 'admin'
@@ -54,6 +69,11 @@ export function AppSidebar() {
                       title: '月次締め',
                       href: closingsIndex(),
                       icon: Lock,
+                  },
+                  {
+                      title: 'アサイン',
+                      href: assignmentsIndex(),
+                      icon: Briefcase,
                   },
               ]
             : []),

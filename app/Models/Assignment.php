@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\CarbonInterface;
 use Database\Factories\AssignmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -73,7 +74,7 @@ class Assignment extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function coversDate(Carbon $date): bool
+    public function coversDate(CarbonInterface $date): bool
     {
         // 日付単位の判定。時刻を持つ Carbon が渡されても日付で比較する。
         $day = $date->copy()->startOfDay();

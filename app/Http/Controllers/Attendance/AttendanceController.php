@@ -33,7 +33,7 @@ class AttendanceController extends Controller
             'days' => $summary->days->map(fn (DailyAttendance $day) => [
                 'date' => $day->workDate,
                 'weekday' => CarbonImmutable::parse($day->workDate, $timezone)->dayOfWeek,
-                'workLocation' => $day->workLocation?->value,
+                'workLocation' => $day->workLocation->value,
                 'clockIn' => $day->clockInAt?->format('H:i'),
                 'clockOut' => $day->clockOutAt?->format('H:i'),
                 'breakMinutes' => $day->breakMinutes,
