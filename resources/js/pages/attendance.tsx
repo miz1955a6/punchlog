@@ -1,9 +1,14 @@
 import { Head, Link } from '@inertiajs/react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { MonthNav } from '@/components/month-nav';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { formatMd, minutesToHmm, workLocationLabels } from '@/lib/attendance';
+import {
+    formatMd,
+    minutesToHmm,
+    monthTitle,
+    workLocationLabels,
+} from '@/lib/attendance';
 import type { AttendanceDay, AttendanceTotals } from '@/lib/attendance';
 import { index as attendanceIndex } from '@/routes/attendance';
 import { create as correctionsCreate } from '@/routes/corrections';
@@ -15,12 +20,6 @@ type AttendanceProps = {
     days: AttendanceDay[];
     totals: AttendanceTotals;
 };
-
-function monthTitle(month: string): string {
-    const [year, m] = month.split('-');
-
-    return `${year}年${Number(m)}月`;
-}
 
 function rowClass(day: AttendanceDay): string {
     if (day.weekday === 0 || day.weekday === 6) {
@@ -45,38 +44,14 @@ export default function Attendance({
                     <h1 className="text-xl font-semibold">
                         {monthTitle(month)} の勤怠
                     </h1>
-                    <div className="flex items-center gap-2">
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            asChild
-                            aria-label="前の月"
-                        >
-                            <Link
-                                href={attendanceIndex({
-                                    query: { month: prevMonth },
-                                })}
-                                preserveScroll
-                            >
-                                <ChevronLeft className="size-4" />
-                            </Link>
-                        </Button>
-                        <Button
-                            variant="outline"
-                            size="icon"
-                            asChild
-                            aria-label="次の月"
-                        >
-                            <Link
-                                href={attendanceIndex({
-                                    query: { month: nextMonth },
-                                })}
-                                preserveScroll
-                            >
-                                <ChevronRight className="size-4" />
-                            </Link>
-                        </Button>
-                    </div>
+                    <MonthNav
+                        prevHref={attendanceIndex({
+                            query: { month: prevMonth },
+                        })}
+                        nextHref={attendanceIndex({
+                            query: { month: nextMonth },
+                        })}
+                    />
                 </div>
 
                 {totals.incompleteCount > 0 && (

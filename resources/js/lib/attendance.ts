@@ -90,3 +90,10 @@ export const correctionStatusStyles: Record<CorrectionStatus, string> = {
     approved: 'bg-green-500/15 text-green-600 dark:text-green-400',
     rejected: 'bg-red-500/15 text-red-600 dark:text-red-400',
 };
+
+/** 月を YYYY年M月 表記にする */
+export function monthTitle(month: string): string {
+    const [year, m] = month.split('-');
+
+    return `${year}年${Number(m)}月`;
+}

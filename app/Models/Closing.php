@@ -11,7 +11,9 @@ use Illuminate\Support\Carbon;
 
 /**
  * 月次締め。1行/月で最新状態のみ保持し、履歴は監査ログが持つ (er-diagram.md)。
- * 「締め済み」= レコードが存在し reopened_at が closed_at より新しくないこと。
+ * 「締め済み」= レコードが存在し reopened_at が null であること
+ * (再締め時に reopened_at を null に戻す。時刻比較だと同一秒の
+ * 解除⇄再締めが判定不能になるため、状態は null 有無で表現する)。
  *
  * @property int $id
  * @property string $year_month
@@ -48,8 +50,7 @@ class Closing extends Model
 
     public function isClosed(): bool
     {
-        // 同一秒での「解除→再締め」は後勝ち(締め済み)として扱う。
-        return $this->reopened_at === null || $this->reopened_at->lte($this->closed_at);
+        return $this->reopened_at === null;
     }
 
     /** @return BelongsTo<User, $this> */
