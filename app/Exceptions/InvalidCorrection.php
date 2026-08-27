@@ -52,6 +52,11 @@ class InvalidCorrection extends DomainException
         return new self('already_reviewed', 'This correction request has already been reviewed.');
     }
 
+    public static function overlapsAdjacentDay(): self
+    {
+        return new self('adjacent_overlap', 'The corrected punches overlap punches on an adjacent work date.');
+    }
+
     public static function noChange(): self
     {
         return new self('no_change', 'The corrected punches are identical to the current punches.');

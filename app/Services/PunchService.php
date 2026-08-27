@@ -10,10 +10,9 @@ use App\Enums\WorkLocation;
 use App\Enums\WorkSessionState;
 use App\Exceptions\InvalidPunch;
 use App\Models\AuditLog;
-use App\Models\Closing;
 use App\Models\Punch;
 use App\Models\User;
-use App\Support\MonthLock;
+use App\Support\MonthGuard;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -186,17 +185,7 @@ class PunchService
 
     private function ensureMonthOpen(string $workDate): void
     {
-        $yearMonth = substr($workDate, 0, 7);
-
-        // 締め処理との競合を year_month 単位で直列化 (state-machines.md)。
-        // 打刻同士は排他不要のため共有ロック (締め側が排他を取る)。
-        MonthLock::acquireShared($yearMonth);
-
-        $closing = Closing::query()
-            ->where('year_month', $yearMonth)
-            ->first();
-
-        if ($closing !== null && $closing->isClosed()) {
+        if (MonthGuard::closedForWrite(substr($workDate, 0, 7))) {
             throw InvalidPunch::monthClosed();
         }
     }

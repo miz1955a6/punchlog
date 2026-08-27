@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Attendance;
 
 use App\Enums\CorrectionRequestStatus;
+use App\Enums\Role;
 use App\Exceptions\InvalidCorrection;
 use App\Http\Controllers\Controller;
 use App\Models\CorrectionRequest;
@@ -17,6 +18,7 @@ class ApprovalController extends Controller
     public function index(Request $request): Response
     {
         $user = $this->authenticatedUser($request);
+        abort_if($user->role === Role::Employee, 403);
 
         $pending = CorrectionRequest::query()
             ->where('status', CorrectionRequestStatus::Pending)
@@ -28,6 +30,7 @@ class ApprovalController extends Controller
             })
             ->with('user:id,name')
             ->orderBy('created_at')
+            ->limit(50)
             ->get()
             ->map(fn (CorrectionRequest $item) => [
                 'id' => $item->id,

@@ -165,3 +165,55 @@ test('差戻しエンドポイント: コメント必須で差戻しできる', 
 
     expect($request->refresh()->status->value)->toBe('rejected');
 });
+
+test('承認一覧: 一般社員は403', function () {
+    $employee = User::factory()->create();
+
+    $this->actingAs($employee)->get(route('approvals.index'))->assertForbidden();
+});
+
+test('上長変更後は新上長のみが承認できる (ADR-0009)', function () {
+    $managerA = User::factory()->manager()->create();
+    $managerB = User::factory()->manager()->create();
+    $member = User::factory()->managedBy($managerA)->create();
+    $request = submitFor($member);
+
+    $member->forceFill(['manager_id' => $managerB->id])->save();
+
+    $this->actingAs($managerA)->post(route('approvals.approve', $request))->assertForbidden();
+    $this->actingAs($managerB)->post(route('approvals.approve', $request))
+        ->assertSessionHasNoErrors();
+});
+
+test('作成画面: 実在しない日付は今日にフォールバックする', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->get(route('corrections.create', ['date' => '2026-99-99']))
+        ->assertInertia(fn (Assert $page) => $page->where('workDate', '2026-08-26'));
+});
+
+test('申請POST: 打刻は20行まで', function () {
+    $user = User::factory()->create();
+    $punches = [];
+    for ($i = 0; $i < 21; $i++) {
+        $punches[] = ['type' => 'clock_in', 'punched_at' => '2026-08-25 09:00', 'work_location' => 'office'];
+    }
+
+    $this->actingAs($user)->post(route('corrections.store'), [
+        'work_date' => '2026-08-25',
+        'reason' => '理由',
+        'punches' => $punches,
+    ])->assertSessionHasErrors('punches');
+});
+
+test('申請POST: 秒付きの時刻形式は拒否される', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->post(route('corrections.store'), [
+        'work_date' => '2026-08-25',
+        'reason' => '理由',
+        'punches' => [
+            ['type' => 'clock_in', 'punched_at' => '2026-08-25 09:00:30', 'work_location' => 'office'],
+        ],
+    ])->assertSessionHasErrors('punches.0.punched_at');
+});

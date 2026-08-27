@@ -37,6 +37,7 @@ type CreateProps = {
 type Row = {
     type: PunchType;
     datetime: string; // datetime-local 形式 (YYYY-MM-DDTHH:mm)
+    workLocation: WorkLocation;
 };
 
 const toLocal = (punchedAt: string): string => punchedAt.replace(' ', 'T');
@@ -49,10 +50,19 @@ export default function CorrectionCreate({ workDate, current }: CreateProps) {
             ? current.map((item) => ({
                   type: item.type,
                   datetime: toLocal(item.punched_at),
+                  workLocation: item.work_location,
               }))
             : [
-                  { type: 'clock_in', datetime: `${workDate}T09:00` },
-                  { type: 'clock_out', datetime: `${workDate}T18:00` },
+                  {
+                      type: 'clock_in',
+                      datetime: `${workDate}T09:00`,
+                      workLocation: 'office',
+                  },
+                  {
+                      type: 'clock_out',
+                      datetime: `${workDate}T18:00`,
+                      workLocation: 'office',
+                  },
               ],
     );
     const [location, setLocation] = useState<WorkLocation>(
@@ -61,7 +71,13 @@ export default function CorrectionCreate({ workDate, current }: CreateProps) {
     const [reason, setReason] = useState('');
     const [processing, setProcessing] = useState(false);
 
-    const errorMessage = errors.correction ?? Object.values(errors)[0];
+    const firstErrorKey = Object.keys(errors)[0];
+    // バリデーションの内部キー (punches.0.punched_at 等) はそのまま出さない
+    const errorMessage =
+        errors.correction ??
+        (firstErrorKey?.startsWith('punches')
+            ? '打刻行の入力内容を確認してください(時刻が空になっていないか、形式が正しいか)。'
+            : Object.values(errors)[0]);
 
     const updateRow = (index: number, patch: Partial<Row>) => {
         setRows((prev) =>
@@ -79,7 +95,7 @@ export default function CorrectionCreate({ workDate, current }: CreateProps) {
                 punches: rows.map((row) => ({
                     type: row.type,
                     punched_at: toServer(row.datetime),
-                    work_location: location,
+                    work_location: row.workLocation,
                 })),
             },
             { onFinish: () => setProcessing(false) },
@@ -194,6 +210,7 @@ export default function CorrectionCreate({ workDate, current }: CreateProps) {
                                     {
                                         type: 'break_start',
                                         datetime: `${workDate}T12:00`,
+                                        workLocation: location,
                                     },
                                 ])
                             }
@@ -202,12 +219,18 @@ export default function CorrectionCreate({ workDate, current }: CreateProps) {
                         </Button>
 
                         <div className="flex flex-col gap-2">
-                            <Label>勤務場所</Label>
+                            <Label>勤務場所(全行に適用)</Label>
                             <Select
                                 value={location}
-                                onValueChange={(value) =>
-                                    setLocation(value as WorkLocation)
-                                }
+                                onValueChange={(value) => {
+                                    setLocation(value as WorkLocation);
+                                    setRows((prev) =>
+                                        prev.map((row) => ({
+                                            ...row,
+                                            workLocation: value as WorkLocation,
+                                        })),
+                                    );
+                                }}
                             >
                                 <SelectTrigger
                                     className="w-40"

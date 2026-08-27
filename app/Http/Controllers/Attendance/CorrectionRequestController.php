@@ -9,6 +9,7 @@ use App\Exceptions\InvalidCorrection;
 use App\Http\Controllers\Controller;
 use App\Models\CorrectionRequest;
 use App\Services\CorrectionRequestService;
+use DateTimeImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -44,7 +45,8 @@ class CorrectionRequestController extends Controller
         $user = $this->authenticatedUser($request);
 
         $date = $request->query('date');
-        if (! is_string($date) || preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) !== 1) {
+        $parsed = is_string($date) ? DateTimeImmutable::createFromFormat('!Y-m-d', $date) : false;
+        if ($parsed === false || $parsed->format('Y-m-d') !== $date) {
             $date = WorkDate::of(Carbon::now());
         }
 

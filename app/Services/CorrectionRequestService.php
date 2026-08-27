@@ -7,16 +7,16 @@ use App\Enums\CorrectionRequestStatus;
 use App\Enums\PunchSource;
 use App\Enums\PunchType;
 use App\Enums\WorkLocation;
+use App\Enums\WorkSessionState;
 use App\Exceptions\InvalidCorrection;
 use App\Models\AuditLog;
-use App\Models\Closing;
 use App\Models\CorrectionRequest;
 use App\Models\Punch;
 use App\Models\User;
-use App\Support\MonthLock;
+use App\Support\MonthGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -38,13 +38,13 @@ class CorrectionRequestService
     {
         return DB::transaction(function () use ($user, $workDate, $afterPunches, $reason): CorrectionRequest {
             User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
-            MonthLock::acquireShared(substr($workDate, 0, 7));
 
-            if (Closing::isMonthClosed(substr($workDate, 0, 7))) {
+            if (MonthGuard::closedForWrite(substr($workDate, 0, 7))) {
                 throw InvalidCorrection::monthClosed();
             }
 
             $after = $this->normalizeAfter($afterPunches, $workDate);
+            $this->ensureNoAdjacentOverlap($user, $workDate, $after);
             $before = $this->snapshot($user, $workDate);
 
             if ($before === $after) {
@@ -60,7 +60,7 @@ class CorrectionRequestService
                     'reason' => $reason,
                     'status' => CorrectionRequestStatus::Pending,
                 ]);
-            } catch (QueryException) {
+            } catch (UniqueConstraintViolationException) {
                 // 部分一意インデックス (user_id, work_date) WHERE pending
                 throw InvalidCorrection::pendingExists();
             }
@@ -78,13 +78,12 @@ class CorrectionRequestService
             User::query()->whereKey($request->user_id)->lockForUpdate()->firstOrFail();
 
             $workDate = $request->work_date->toDateString();
-            MonthLock::acquireShared(substr($workDate, 0, 7));
 
             if ($request->status !== CorrectionRequestStatus::Pending) {
                 throw InvalidCorrection::alreadyReviewed();
             }
 
-            if (Closing::isMonthClosed(substr($workDate, 0, 7))) {
+            if (MonthGuard::closedForWrite(substr($workDate, 0, 7))) {
                 throw InvalidCorrection::monthClosed();
             }
 
@@ -93,6 +92,9 @@ class CorrectionRequestService
             if ($this->snapshot($requester, $workDate) !== $request->before_punches) {
                 throw InvalidCorrection::staleBefore();
             }
+
+            // 隣接勤務日は楽観ロックの対象外のため、承認時にも重複を再検証する
+            $this->ensureNoAdjacentOverlap($requester, $workDate, $request->after_punches);
 
             // 全置換: 現在の有効打刻を論理削除し、after を correction として作成
             $current = $this->activePunches($requester, $workDate);
@@ -105,7 +107,8 @@ class CorrectionRequestService
                 Punch::query()->create([
                     'user_id' => $requester->id,
                     'type' => $item['type'],
-                    'punched_at' => $this->toInstant($item['punched_at']),
+                    // 保存は UTC (ADR-0005)。toInstant は JST のため明示変換する
+                    'punched_at' => $this->toInstant($item['punched_at'])->utc(),
                     'work_date' => $workDate,
                     'source' => PunchSource::Correction,
                     'work_location' => $item['work_location'],
@@ -198,7 +201,7 @@ class CorrectionRequestService
 
         $now = Carbon::now();
         $previous = null;
-        $state = 'not_started';
+        $state = WorkSessionState::NotStarted;
 
         foreach ($items as $item) {
             if ($item['at']->gt($now)) {
@@ -210,17 +213,20 @@ class CorrectionRequestService
             }
             $previous = $item['at'];
 
-            // 完全な打刻列の状態機械: 出勤で始まり退勤で終わる
-            $state = match (true) {
-                $state === 'not_started' && $item['type'] === PunchType::ClockIn => 'working',
-                $state === 'working' && $item['type'] === PunchType::BreakStart => 'on_break',
-                $state === 'on_break' && $item['type'] === PunchType::BreakEnd => 'working',
-                $state === 'working' && $item['type'] === PunchType::ClockOut => 'finished',
-                default => throw InvalidCorrection::invalidSequence(),
+            // 遷移の可否は打刻経路と同じ allow-list を単一ソースとする
+            if (! $state->allows($item['type'])) {
+                throw InvalidCorrection::invalidSequence();
+            }
+
+            $state = match ($item['type']) {
+                PunchType::ClockIn, PunchType::BreakEnd => WorkSessionState::Working,
+                PunchType::BreakStart => WorkSessionState::OnBreak,
+                PunchType::ClockOut => WorkSessionState::Finished,
             };
         }
 
-        if ($state !== 'finished') {
+        // 完全な打刻列: 出勤で始まり退勤で終わる
+        if ($state !== WorkSessionState::Finished) {
             throw InvalidCorrection::invalidSequence();
         }
 
@@ -237,6 +243,52 @@ class CorrectionRequestService
                 'work_location' => $item['work_location'],
             ])
             ->all();
+    }
+
+    /**
+     * 前後の勤務日の打刻と時間帯が交錯しないことの検証 (バグ2対策)。
+     * 通常打刻は時系列追記のため交錯し得ないが、correction 経路では
+     * 任意の時刻を書けるため、勤務の二重計上・逆転をここで防ぐ。
+     *
+     * @param  array<int, array{type: string, punched_at: string, work_location: string}>  $after
+     */
+    private function ensureNoAdjacentOverlap(User $user, string $workDate, array $after): void
+    {
+        if ($after === []) {
+            return;
+        }
+
+        $timezone = (string) config('attendance.timezone');
+        $day = CarbonImmutable::parse($workDate, $timezone);
+        $first = $this->toInstant($after[0]['punched_at'])->utc();
+        $last = $this->toInstant($after[count($after) - 1]['punched_at'])->utc();
+
+        $previousDay = Punch::query()
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', $day->subDay()->toDateString());
+        $previousLast = (clone $previousDay)->max('punched_at');
+        if ($previousLast !== null) {
+            $boundary = CarbonImmutable::parse($previousLast, 'UTC');
+
+            // 前日が未完了 (退勤なし) なら、新しい勤務の開始には打刻経路と同じ
+            // 再出勤閾値を要求する (開いたセッションの内側への挿入を防ぐ)
+            $previousOpen = ! (clone $previousDay)->where('type', PunchType::ClockOut)->exists();
+            if ($previousOpen) {
+                $boundary = $boundary->addHours((float) config('attendance.reclock_in_after_hours'));
+            }
+
+            if ($first->lt($boundary)) {
+                throw InvalidCorrection::overlapsAdjacentDay();
+            }
+        }
+
+        $nextFirst = Punch::query()
+            ->where('user_id', $user->id)
+            ->whereDate('work_date', $day->addDay()->toDateString())
+            ->min('punched_at');
+        if ($nextFirst !== null && ! $last->lt(CarbonImmutable::parse($nextFirst, 'UTC'))) {
+            throw InvalidCorrection::overlapsAdjacentDay();
+        }
     }
 
     private function toInstant(string $jstDateTime): CarbonImmutable

@@ -102,11 +102,12 @@ export default function Approvals({ requests }: ApprovalsProps) {
             { comment },
             {
                 preserveScroll: true,
-                onFinish: () => {
-                    setProcessing(false);
+                // エラー時はダイアログを開いたまま入力を保持する
+                onSuccess: () => {
                     setRejecting(null);
                     setComment('');
                 },
+                onFinish: () => setProcessing(false),
             },
         );
     };
@@ -183,10 +184,16 @@ export default function Approvals({ requests }: ApprovalsProps) {
                     </DialogHeader>
                     <div className="flex flex-col gap-2">
                         <Label htmlFor="reject-comment">差戻し理由(必須)</Label>
+                        {errors.comment && (
+                            <p className="text-sm text-red-600 dark:text-red-400">
+                                {errors.comment}
+                            </p>
+                        )}
                         <textarea
                             id="reject-comment"
                             value={comment}
                             onChange={(event) => setComment(event.target.value)}
+                            maxLength={1000}
                             rows={3}
                             className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm shadow-xs focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             placeholder="例: 退勤時刻を確認してください"
