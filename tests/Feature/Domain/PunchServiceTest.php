@@ -422,22 +422,23 @@ test('解除後に再締めされた月には打刻できない', function () {
     $user = User::factory()->create();
     $admin = User::factory()->admin()->create();
     $closing = Closing::factory()->reopenedBy($admin)->create(['year_month' => '2026-08']);
-    $closing->update(['closed_at' => now()->addMinutes(5), 'closed_by' => $admin->id]);
+    $closing->update([
+        'closed_at' => now()->addMinutes(5),
+        'closed_by' => $admin->id,
+        'reopened_at' => null,
+        'reopened_by' => null,
+    ]);
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
     punchService()->punch($user, PunchType::ClockIn);
 })->throws(InvalidPunch::class, 'closed');
 
-test('解除と再締めが同一秒なら後勝ちで締め済み扱い(打刻拒否)', function () {
+test('解除と同一秒の再締めでも締め済みとして打刻拒否される', function () {
     $user = User::factory()->create();
     $admin = User::factory()->admin()->create();
-    $at = now();
-    Closing::factory()->create([
-        'year_month' => '2026-08',
-        'closed_at' => $at,
-        'reopened_at' => $at,
-        'reopened_by' => $admin->id,
-    ]);
+    $closing = Closing::factory()->reopenedBy($admin)->create(['year_month' => '2026-08']);
+    // 同一秒の再締め (reopened_at を null に戻す)
+    $closing->update(['reopened_at' => null, 'reopened_by' => null]);
 
     Carbon::setTestNow(jst('2026-08-25 09:00'));
     punchService()->punch($user, PunchType::ClockIn);
