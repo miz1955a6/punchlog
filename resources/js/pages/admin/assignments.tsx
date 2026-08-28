@@ -218,92 +218,87 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                             </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            {user.assignments.length === 0 ? null : (
-                                <ul className="flex flex-col gap-2 text-sm">
-                                    {user.assignments.map((assignment) => (
-                                        <li
-                                            key={assignment.id}
-                                            className="flex flex-wrap items-center justify-between gap-2"
-                                        >
-                                            <span className="flex items-center gap-3">
-                                                <Badge
-                                                    variant={
-                                                        assignment.endsOn ===
-                                                        null
-                                                            ? 'default'
-                                                            : 'secondary'
-                                                    }
-                                                >
-                                                    {assignment.clientName}
-                                                </Badge>
-                                                <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                                                    {formatMd(
-                                                        assignment.startsOn,
-                                                    )}
-                                                    {' 〜 '}
-                                                    {assignment.endsOn
-                                                        ? formatMd(
-                                                              assignment.endsOn,
-                                                          )
-                                                        : '継続中'}
-                                                </span>
-                                                {assignment.settlementMinHours !==
-                                                    null &&
-                                                    assignment.settlementMaxHours !==
-                                                        null && (
-                                                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                                                            精算{' '}
-                                                            {
-                                                                assignment.settlementMinHours
-                                                            }
-                                                            〜
-                                                            {
-                                                                assignment.settlementMaxHours
-                                                            }
-                                                            h
-                                                        </span>
-                                                    )}
+                            <ul className="flex flex-col gap-2 text-sm">
+                                {user.assignments.map((assignment) => (
+                                    <li
+                                        key={assignment.id}
+                                        className="flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                        <span className="flex items-center gap-3">
+                                            <Badge
+                                                variant={
+                                                    assignment.endsOn === null
+                                                        ? 'default'
+                                                        : 'secondary'
+                                                }
+                                            >
+                                                {assignment.clientName}
+                                            </Badge>
+                                            <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                                                {formatMd(assignment.startsOn)}
+                                                {' 〜 '}
+                                                {assignment.endsOn
+                                                    ? formatMd(
+                                                          assignment.endsOn,
+                                                      )
+                                                    : '継続中'}
                                             </span>
-                                            <span className="flex items-center gap-1">
-                                                <Button
-                                                    variant="ghost"
-                                                    size="icon"
-                                                    aria-label="編集"
-                                                    onClick={() =>
-                                                        startEditing(assignment)
-                                                    }
-                                                >
-                                                    <Pencil className="size-4" />
-                                                </Button>
-                                                <Button
-                                                    variant="ghost"
-                                                    size="sm"
-                                                    asChild
-                                                >
-                                                    <a
-                                                        href={
-                                                            assignmentsReport(
-                                                                {
-                                                                    assignment:
-                                                                        assignment.id,
-                                                                },
-                                                                {
-                                                                    query: {
-                                                                        month: reportMonth,
-                                                                    },
-                                                                },
-                                                            ).url
+                                            {assignment.settlementMinHours !==
+                                                null &&
+                                                assignment.settlementMaxHours !==
+                                                    null && (
+                                                    <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                                                        精算{' '}
+                                                        {
+                                                            assignment.settlementMinHours
                                                         }
-                                                    >
-                                                        <Download className="size-4" />{' '}
-                                                        勤務表
-                                                    </a>
-                                                </Button>
-                                            </span>
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
+                                                        〜
+                                                        {
+                                                            assignment.settlementMaxHours
+                                                        }
+                                                        h
+                                                    </span>
+                                                )}
+                                        </span>
+                                        <span className="flex items-center gap-1">
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                aria-label="編集"
+                                                onClick={() =>
+                                                    startEditing(assignment)
+                                                }
+                                            >
+                                                <Pencil className="size-4" />
+                                            </Button>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                asChild
+                                            >
+                                                <a
+                                                    href={
+                                                        assignmentsReport(
+                                                            {
+                                                                assignment:
+                                                                    assignment.id,
+                                                            },
+                                                            {
+                                                                query: {
+                                                                    month: reportMonth,
+                                                                },
+                                                            },
+                                                        ).url
+                                                    }
+                                                >
+                                                    <Download className="size-4" />{' '}
+                                                    勤務表
+                                                </a>
+                                            </Button>
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
                         </CardContent>
                     </Card>
                 ))}

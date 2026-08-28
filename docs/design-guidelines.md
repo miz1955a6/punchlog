@@ -4,7 +4,7 @@
 
 ただし「土台のまま」と「識別できない」は別物である。既定値のまま出すと、プロダクトとして名前と性格を持たない画面になる。以下の2点だけは自分たちのものを持つ。
 
-- **ロゴ**: 打刻(時刻を押す)を表すストップウォッチのマーク。`app-logo-icon.tsx` と `public/favicon.svg` は同じ形を共有する
+- **ロゴ**: 打刻(時刻を押す)を表すストップウォッチのマーク。`public/favicon.svg` は `app-logo-icon.tsx` の形を等倍で縮めたもので、プレートの余白 (6/64) の分だけ内側に置く。要素どうしの比率は同一 (`favicon.ico` / `apple-touch-icon.png` も同じ座標から生成)
 - **アクセント1色**: `--primary` / `--ring` / `--sidebar-primary`(oklch 216 系、低彩度)。主要アクション・現在地・フォーカスリングにだけ使い、状態色(amber / green / red)とは役割を分ける
 
 ## 基本原則
@@ -55,7 +55,7 @@
 同じ Card を等間隔で並べるだけの画面を作らない。カードの反復は「どれも同じ重さ」という意味になり、業務上の優先順位を消してしまう。
 
 - **役割が違うものは形も変える**: 一覧画面でも、ユーザー管理はロール別のグループ、メンバーは当月実績つきの行、アサインは常駐者だけを主役にして残りは1行に畳む
-- **緊急度は見出しで分ける**: アラートは「要対応(締めを止める)」と「監視(傾向)」を別の区分にし、要対応にだけ左罫を引く
+- **緊急度は見出しで分ける**: アラートは「要対応(給与計算までに潰す)」と「監視(傾向)」を別の区分にする。左罫は月次締めを実際に止めるもの (未退勤) だけに引く — `ClosingService::close()` が見るのは承認待ちの修正申請と未完了勤務だけで、打刻漏れは締めを止めない
 - **画面の説明文を置かない**: 見出しとレイアウトで用途が伝わらない場合だけ補う。操作の結果を事前に伝える必要がある確認ダイアログは例外(何が失効するかを書く)
 
 ## 表示モードの切り替え
@@ -93,3 +93,19 @@
 ## スクリーンショット運用
 
 主要画面のスクリーンショットは `public/screenshots/` に置き、README とランディングページの両方から参照する(配信対象に含めるため `public/` に置く。同じ画像を2箇所に複製しない)。ポートフォリオの「顔」として打刻ダッシュボードを README の先頭に置く。
+
+撮り直しは `scripts/screenshots.mjs` (ヘッドレス Chrome を CDP で操作) で行う。手で撮ると寸法と配色が揃わず、画面を直したあと古い画像がドキュメントに残る。**画面の文言や構造を変えたら、そのページを撮り直すまでが変更の範囲**とする。
+
+```bash
+php artisan migrate:fresh --seed --force   # デモデータを作り直す (打刻の混入を残さない)
+npm run build && php artisan serve --port=8321
+node scripts/screenshots.mjs --account=admin@punchlog.test \
+     alerts:/alerts members:/members users:/admin/users \
+     approvals:/approvals closings:/admin/closings assignments:/admin/assignments
+node scripts/screenshots.mjs --account=employee@punchlog.test \
+     dashboard:/dashboard attendance:/attendance corrections:/corrections
+node scripts/screenshots.mjs --account=employee@punchlog.test --width=500 --height=757 \
+     dashboard-mobile:/dashboard
+```
+
+寸法は 1467×838 (モバイルは 500×757)、配色はダーク (`prefers-color-scheme` をエミュレートする) で統一する。

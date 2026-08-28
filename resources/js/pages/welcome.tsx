@@ -39,7 +39,7 @@ const screens = [
         src: '/screenshots/alerts.jpg',
         alt: 'アラート画面。要対応と監視に分かれた区分',
         title: 'アラート',
-        body: '締めを止める「要対応」と、傾向を見る「監視」を分ける。専用テーブルを持たず打刻から導く。',
+        body: '給与計算までに潰す「要対応」と、傾向を見る「監視」を分ける。専用テーブルを持たず打刻から導く。',
     },
     {
         src: '/screenshots/closings.jpg',

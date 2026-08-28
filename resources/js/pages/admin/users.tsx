@@ -280,7 +280,9 @@ export default function Users({
                 {groups().map((group) => (
                     <section key={group.title} className="flex flex-col gap-2">
                         <div className="flex items-baseline gap-2">
-                            <h2 className="text-sm font-semibold">
+                            <h2
+                                className={`text-base font-semibold${group.muted ? 'text-muted-foreground' : ''}`}
+                            >
                                 {group.title}
                             </h2>
                             <span className="text-xs text-muted-foreground">
@@ -288,7 +290,7 @@ export default function Users({
                             </span>
                         </div>
                         <Card
-                            className={group.muted ? 'opacity-70' : undefined}
+                            className={group.muted ? 'bg-muted/40' : undefined}
                         >
                             <CardContent className="p-0">
                                 <ul className="divide-y">
@@ -302,6 +304,15 @@ export default function Users({
                                                     <span className="font-medium">
                                                         {user.name}
                                                     </span>
+                                                    {group.muted && (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            {
+                                                                roleLabels[
+                                                                    user.role
+                                                                ]
+                                                            }
+                                                        </span>
+                                                    )}
                                                     {user.managerName && (
                                                         <span className="text-xs text-muted-foreground">
                                                             上長:{' '}

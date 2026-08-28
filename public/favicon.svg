@@ -1,9 +1,10 @@
 <svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
-  <rect width="64" height="64" rx="14" fill="#1F6E86"/>
-  <g stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
-    <circle cx="32" cy="36" r="18" fill="none"/>
-    <path d="M25 11h14"/>
-    <path d="M32 11v7"/>
-    <path d="M32 26v10H23"/>
+  <!-- app-logo-icon.tsx と同じ形。24 の箱を等倍で縮め、プレートの余白 6 だけ内側に置く -->
+  <rect width="64" height="64" rx="14" fill="#00768C"/>
+  <g stroke="#FFFFFF" stroke-width="6.19" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="32" cy="35.71" r="19.19" fill="none"/>
+    <path d="M25.81 9.1h12.38"/>
+    <path d="M32 9.1v7.42"/>
+    <path d="M32 26.43v9.28H23.95"/>
   </g>
 </svg>

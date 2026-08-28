@@ -89,7 +89,7 @@ export default function Members({ month, members }: MembersProps) {
                                             </span>
                                         </span>
                                         <span className="flex items-center gap-6">
-                                            <span className="flex flex-col items-end">
+                                            <span className="flex w-16 flex-col items-end">
                                                 <span className="font-mono text-sm tabular-nums">
                                                     {minutesToHmm(
                                                         member.actualMinutes,

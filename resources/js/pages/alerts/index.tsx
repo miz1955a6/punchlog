@@ -72,7 +72,7 @@ const settlementStyles = {
 } as const;
 
 /**
- * アラートの区分。すべてを同じ見た目で並べると、締めを止める「要対応」と
+ * アラートの区分。すべてを同じ見た目で並べると、給与計算までに潰す「要対応」と
  * 傾向を見る「監視」の差が読めない。
  */
 function Group({
@@ -87,7 +87,7 @@ function Group({
     return (
         <section className="flex flex-col gap-3">
             <div className="flex items-baseline gap-2">
-                <h2 className="text-sm font-semibold">{title}</h2>
+                <h2 className="text-base font-semibold">{title}</h2>
                 <p className="text-xs text-muted-foreground">{note}</p>
             </div>
             {children}
@@ -108,7 +108,7 @@ function Section({
     count: number;
     /** バッジに出す要対応件数。既定は表示件数と同じ */
     alertCount?: number;
-    /** 締めを止める区分。左罫で他と区別する */
+    /** 月次締めを止める区分 (未退勤のみ)。左罫で他と区別する */
     urgent?: boolean;
     children: React.ReactNode;
 }) {
@@ -123,7 +123,7 @@ function Section({
             }
         >
             <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                     <span className={settled ? 'text-muted-foreground' : ''}>
                         {title}
                     </span>
@@ -164,7 +164,10 @@ export default function Alerts({
                     </Alert>
                 )}
 
-                <Group title="要対応" note="解消しないと月次締めができません">
+                <Group
+                    title="要対応"
+                    note="給与計算までに解消が必要です (未退勤は月次締めも止めます)"
+                >
                     <Section
                         title="未退勤の勤務"
                         empty="未退勤の勤務はありません"
@@ -199,7 +202,6 @@ export default function Alerts({
                         title="打刻漏れ"
                         empty="打刻漏れはありません"
                         count={missing.length}
-                        urgent
                     >
                         <ul className="flex flex-col gap-2 text-sm">
                             {missing.map((row, index) => (
