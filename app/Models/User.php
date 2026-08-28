@@ -60,12 +60,21 @@ class User extends Authenticatable implements PasskeyUser
                 throw new InvalidArgumentException('A manager must have the manager or admin role.');
             }
 
+            // 訪問済みを持たないと、自分を含まない循環が既にある場合に
+            // 無限ループしてクエリを撃ち続ける
+            $visited = [$user->id => true, $manager->id => true];
             $current = $manager;
+
             while ($current->manager_id !== null) {
                 if ($current->manager_id === $user->id) {
                     throw new InvalidArgumentException('Manager assignment would create a cycle.');
                 }
 
+                if (isset($visited[$current->manager_id])) {
+                    throw new InvalidArgumentException('Manager assignment would create a cycle.');
+                }
+
+                $visited[$current->manager_id] = true;
                 $current = self::query()->findOrFail($current->manager_id);
             }
         });

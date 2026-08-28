@@ -39,7 +39,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('users/{user}', [UserController::class, 'update'])->name('users.update');
         Route::post('users/{user}/deactivate', [UserController::class, 'deactivate'])->name('users.deactivate');
         Route::post('users/{user}/reactivate', [UserController::class, 'reactivate'])->name('users.reactivate');
-        Route::post('users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.resetPassword');
+        Route::post('users/{user}/reset-password', [UserController::class, 'resetPassword'])
+            ->middleware('throttle:6,1')
+            ->name('users.resetPassword');
 
         Route::get('assignments', [AssignmentController::class, 'index'])->name('assignments.index');
         Route::post('assignments', [AssignmentController::class, 'store'])->name('assignments.store');

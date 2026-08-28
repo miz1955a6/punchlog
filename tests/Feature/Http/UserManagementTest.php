@@ -3,6 +3,7 @@
 use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 
@@ -185,12 +186,13 @@ test('無効化: 他の管理者は無効化できる (実行者が管理者と�
         ->and($admin->refresh()->isActive())->toBeTrue();
 });
 
-test('無効化: セッション・パスキー・remember token が即時失効する', function () {
-    $admin = User::factory()->admin()->create();
-    $user = User::factory()->create(['remember_token' => 'keep-me-signed-in']);
-
+/**
+ * ログイン済みの痕跡 (セッション・パスキー) を作る。
+ */
+function giveCredentials(User $user): void
+{
     DB::table('sessions')->insert([
-        'id' => 'session-id',
+        'id' => "session-{$user->id}",
         'user_id' => $user->id,
         'ip_address' => '127.0.0.1',
         'user_agent' => 'test',
@@ -200,11 +202,17 @@ test('無効化: セッション・パスキー・remember token が即時失効
     DB::table('passkeys')->insert([
         'user_id' => $user->id,
         'name' => 'MacBook',
-        'credential_id' => 'credential-id',
-        'credential' => json_encode(['id' => 'credential-id']),
+        'credential_id' => "credential-{$user->id}",
+        'credential' => json_encode(['id' => "credential-{$user->id}"]),
         'created_at' => now(),
         'updated_at' => now(),
     ]);
+}
+
+test('無効化: セッション・パスキー・remember token が即時失効する', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['remember_token' => 'keep-me-signed-in']);
+    giveCredentials($user);
 
     $this->actingAs($admin)->post(route('admin.users.deactivate', $user))
         ->assertSessionHasNoErrors();
@@ -260,4 +268,97 @@ test('パスワード再発行: 新しいパスワードが表示され、古い
 
     expect(Hash::check($issued, $user->refresh()->password))->toBeTrue()
         ->and(Hash::check('password', $user->password))->toBeFalse();
+});
+
+test('パスワード再発行: 操作は監査ログに残るが、パスワードは残らない', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+
+    $this->actingAs($admin)->post(route('admin.users.resetPassword', $user));
+
+    $log = AuditLog::query()->where('action', 'user.password_reset')->sole();
+    $issued = session('issuedCredential')['password'];
+
+    // 管理者が本人になりすまして自分の申請を承認する経路を追跡できるようにする
+    expect($log->actor_id)->toBe($admin->id)
+        ->and($log->auditable_id)->toBe($user->id)
+        ->and(json_encode($log->after))->not->toContain($issued)
+        ->and(json_encode($log->before))->not->toContain($issued);
+});
+
+test('パスワード再発行: セッション・パスキー・remember token も失効する', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['remember_token' => 'keep-me-signed-in']);
+    giveCredentials($user);
+
+    $this->actingAs($admin)->post(route('admin.users.resetPassword', $user))
+        ->assertSessionHasNoErrors();
+
+    // 再発行の目的は締め出しなので、旧セッションが生きていると意味がない
+    expect($user->refresh()->remember_token)->toBeNull()
+        ->and(DB::table('sessions')->where('user_id', $user->id)->count())->toBe(0)
+        ->and(DB::table('passkeys')->where('user_id', $user->id)->count())->toBe(0);
+});
+
+test('無効化: 二重送信しても退職日と監査ログが上書きされない', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+
+    $this->actingAs($admin)->post(route('admin.users.deactivate', $user));
+    $deactivatedAt = $user->refresh()->deactivated_at;
+
+    Carbon::setTestNow(now()->addDay());
+    $this->actingAs($admin)->post(route('admin.users.deactivate', $user));
+
+    expect($user->refresh()->deactivated_at?->toIso8601String())
+        ->toBe($deactivatedAt?->toIso8601String())
+        ->and(AuditLog::query()->where('action', 'user.deactivated')->count())->toBe(1);
+});
+
+test('再有効化: 既に有効なユーザーでは監査ログが増えない', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+
+    $this->actingAs($admin)->post(route('admin.users.reactivate', $user));
+
+    expect(AuditLog::query()->where('action', 'user.reactivated')->count())->toBe(0);
+});
+
+test('上長制約: 無効化されたユーザーは上長に指定できない', function () {
+    $admin = User::factory()->admin()->create();
+    $retired = User::factory()->manager()->deactivated()->create();
+    $user = User::factory()->create();
+
+    // 承認者が永久に不在になるため、フォーム外からの指定も弾く
+    $this->actingAs($admin)->patch(route('admin.users.update', $user), [
+        'name' => $user->name,
+        'email' => $user->email,
+        'role' => 'employee',
+        'manager_id' => $retired->id,
+    ])->assertSessionHasErrors('manager_id');
+
+    expect($user->refresh()->manager_id)->toBeNull();
+});
+
+test('メールアドレスは大文字で入力しても正規化して保存される', function () {
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($admin)->post(route('admin.users.store'), [
+        'name' => '新入 社員',
+        'email' => ' Newcomer@Punchlog.test ',
+        'role' => 'employee',
+    ])->assertSessionHasNoErrors();
+
+    expect(User::query()->where('email', 'newcomer@punchlog.test')->exists())->toBeTrue();
+});
+
+test('最後の管理者は自分のアカウントを削除できない', function () {
+    $admin = User::factory()->admin()->create();
+
+    $this->actingAs($admin)
+        ->delete(route('profile.destroy'), ['password' => 'password'])
+        ->assertSessionHasErrors('profile');
+
+    expect($admin->refresh()->isActive())->toBeTrue()
+        ->and(auth()->check())->toBeTrue();
 });

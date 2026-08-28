@@ -92,6 +92,7 @@ export default function Users({
     const [creating, setCreating] = useState(false);
     const [editing, setEditing] = useState<UserRow | null>(null);
     const [deactivating, setDeactivating] = useState<UserRow | null>(null);
+    const [resetting, setResetting] = useState<UserRow | null>(null);
     const [form, setForm] = useState<FormState>(emptyForm);
     const [formError, setFormError] = useState<string | null>(null);
     const [processing, setProcessing] = useState(false);
@@ -110,6 +111,7 @@ export default function Users({
         setCreating(false);
         setEditing(null);
         setDeactivating(null);
+        setResetting(null);
         setFormError(null);
     };
 
@@ -178,6 +180,32 @@ export default function Users({
         setEditing(user);
     };
 
+    /**
+     * 上長の選択肢。無効化された上長が設定されたままだと候補に現れず、
+     * トリガーが空欄になる (「なし」に見えるのに保存すると元の値が残る)。
+     * 現在の上長は候補外でも必ず出す。
+     */
+    const managerOptions = () => {
+        const options = managerCandidates.filter(
+            (candidate) => candidate.id !== editing?.id,
+        );
+
+        if (
+            editing?.managerId != null &&
+            !options.some((option) => option.id === editing.managerId)
+        ) {
+            return [
+                {
+                    id: editing.managerId,
+                    name: `${editing.managerName ?? '不明'}(無効)`,
+                },
+                ...options,
+            ];
+        }
+
+        return options;
+    };
+
     const blockerNotes = (blockers: Blockers | null) =>
         blockers === null
             ? []
@@ -219,11 +247,15 @@ export default function Users({
                     </Alert>
                 )}
 
-                {errors.user && !creating && !editing && !deactivating && (
-                    <Alert variant="destructive">
-                        <AlertDescription>{errors.user}</AlertDescription>
-                    </Alert>
-                )}
+                {errors.user &&
+                    !creating &&
+                    !editing &&
+                    !deactivating &&
+                    !resetting && (
+                        <Alert variant="destructive">
+                            <AlertDescription>{errors.user}</AlertDescription>
+                        </Alert>
+                    )}
 
                 <Card>
                     <CardContent className="p-0">
@@ -266,14 +298,7 @@ export default function Users({
                                             variant="ghost"
                                             size="icon"
                                             aria-label="パスワードを再発行"
-                                            disabled={processing}
-                                            onClick={() =>
-                                                act(
-                                                    usersResetPassword({
-                                                        user: user.id,
-                                                    }).url,
-                                                )
-                                            }
+                                            onClick={() => setResetting(user)}
                                         >
                                             <KeyRound className="size-4" />
                                         </Button>
@@ -388,20 +413,14 @@ export default function Users({
                                         <SelectItem value={NO_MANAGER}>
                                             なし
                                         </SelectItem>
-                                        {managerCandidates
-                                            .filter(
-                                                (candidate) =>
-                                                    candidate.id !==
-                                                    editing?.id,
-                                            )
-                                            .map((candidate) => (
-                                                <SelectItem
-                                                    key={candidate.id}
-                                                    value={String(candidate.id)}
-                                                >
-                                                    {candidate.name}
-                                                </SelectItem>
-                                            ))}
+                                        {managerOptions().map((candidate) => (
+                                            <SelectItem
+                                                key={candidate.id}
+                                                value={String(candidate.id)}
+                                            >
+                                                {candidate.name}
+                                            </SelectItem>
+                                        ))}
                                     </SelectContent>
                                 </Select>
                             </div>
@@ -425,6 +444,46 @@ export default function Users({
                             onClick={submit}
                         >
                             {editing ? '保存する' : '登録する'}
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog
+                open={resetting !== null}
+                onOpenChange={(open) => !open && closeDialogs()}
+            >
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>
+                            {resetting?.name} のパスワードを再発行しますか?
+                        </DialogTitle>
+                    </DialogHeader>
+                    <div className="flex flex-col gap-3">
+                        {formError && (
+                            <Alert variant="destructive">
+                                <AlertDescription>{formError}</AlertDescription>
+                            </Alert>
+                        )}
+                        <p className="text-sm text-muted-foreground">
+                            現在のパスワードは使えなくなり、ログイン中のセッションとパスキーも失効します。新しいパスワードは1度だけ表示するので、本人に伝えてください。
+                        </p>
+                    </div>
+                    <DialogFooter>
+                        <Button variant="secondary" onClick={closeDialogs}>
+                            キャンセル
+                        </Button>
+                        <Button
+                            disabled={processing}
+                            onClick={() =>
+                                resetting &&
+                                act(
+                                    usersResetPassword({ user: resetting.id })
+                                        .url,
+                                )
+                            }
+                        >
+                            再発行する
                         </Button>
                     </DialogFooter>
                 </DialogContent>

@@ -2,9 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\CorrectionRequestStatus;
+use App\Enums\PunchType;
 use App\Enums\Role;
 use App\Exceptions\InvalidUser;
 use App\Models\AuditLog;
+use App\Models\CorrectionRequest;
+use App\Models\Punch;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -108,19 +112,27 @@ class UserService
             throw InvalidUser::selfDeactivation();
         }
 
-        // 「最後の管理者が消える」経路はロール変更だけ。無効化の実行者は必ず
-        // 有効な管理者なので、自分自身を止めれば管理者は必ず1人以上残る
         DB::transaction(function () use ($admin, $user): void {
+            // 対象行をロックしてから状態を読み直す。二重送信や、管理者2人が
+            // 同時に互いを無効化する競合で管理者が0人になるのを防ぐ
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+
+            // 無効化済みなら何もしない。上書きすると退職日にあたる
+            // deactivated_at が失われ、監査ログにも重複した行が残る
+            if (! $user->isActive()) {
+                return;
+            }
+
+            if ($user->isAdmin()) {
+                $this->ensureAnotherActiveAdminRemains($user);
+            }
+
             $before = $this->snapshot($user);
 
             $user->deactivated_at = now();
-            $user->remember_token = null;
             $user->save();
 
-            // セッション・パスキーを消して、発行済みの認証手段を無効にする
-            DB::table('sessions')->where('user_id', $user->id)->delete();
-            DB::table('passkeys')->where('user_id', $user->id)->delete();
-
+            $this->revokeCredentials($user);
             $this->audit($admin, $user, 'user.deactivated', $before);
         });
     }
@@ -128,6 +140,12 @@ class UserService
     public function reactivate(User $admin, User $user): void
     {
         DB::transaction(function () use ($admin, $user): void {
+            $user = User::query()->lockForUpdate()->findOrFail($user->id);
+
+            if ($user->isActive()) {
+                return;
+            }
+
             $before = $this->snapshot($user);
 
             $user->deactivated_at = null;
@@ -138,31 +156,81 @@ class UserService
     }
 
     /**
-     * 無効化の前に管理者へ提示する注意点 (ADR-0009)。強行は妨げない。
+     * 初期パスワードの再発行。本人がログインできなくなったときの管理者操作。
      *
-     * @return array{pendingCorrections: int, incompleteSessions: int, subordinates: int}
+     * 発行したパスワードは監査ログに残さないが、操作自体は必ず残す。
+     * 記録しないと「管理者がパスワードを付け替えて本人になりすまし、
+     * 自分の申請を承認して元に戻す」経路が追跡不能になる (ADR-0009)。
      */
-    public function deactivationBlockers(User $user): array
+    public function resetPassword(User $admin, User $user, string $password): void
     {
-        return [
-            'pendingCorrections' => $user->correctionRequests()->where('status', 'pending')->count(),
-            'incompleteSessions' => $this->incompleteSessionCount($user),
-            'subordinates' => $user->subordinates()->count(),
-        ];
+        DB::transaction(function () use ($admin, $user, $password): void {
+            $before = $this->snapshot($user);
+
+            $user->password = $password;
+            $user->save();
+
+            // 旧パスワードの持ち主 (乗っ取り犯を含む) を締め出す。
+            // 発行済みのセッション・パスキーが残っていると再発行の意味がない
+            $this->revokeCredentials($user);
+            $this->audit($admin, $user, 'user.password_reset', $before);
+        });
     }
 
-    private function incompleteSessionCount(User $user): int
+    /**
+     * 発行済みの認証手段をすべて失効させる。
+     */
+    private function revokeCredentials(User $user): void
     {
-        $days = $user->punches()
-            ->select('work_date')
-            ->groupBy('work_date')
+        $user->remember_token = null;
+        $user->save();
+
+        DB::table('sessions')->where('user_id', $user->id)->delete();
+        DB::table('passkeys')->where('user_id', $user->id)->delete();
+    }
+
+    /**
+     * 無効化の前に管理者へ提示する注意点 (ADR-0009)。強行は妨げない。
+     *
+     * 一覧のためにユーザーごとへ問い合わせると 3×人数 のクエリになるので、
+     * 集約クエリ3本で全員分をまとめて取る。
+     *
+     * @return array<int, array{pendingCorrections: int, incompleteSessions: int, subordinates: int}>
+     */
+    public function deactivationBlockers(): array
+    {
+        $pending = CorrectionRequest::query()
+            ->where('status', CorrectionRequestStatus::Pending)
+            ->groupBy('user_id')
+            ->pluck(DB::raw('count(*)'), 'user_id');
+
+        $subordinates = User::query()
+            ->whereNotNull('manager_id')
+            ->groupBy('manager_id')
+            ->pluck(DB::raw('count(*)'), 'manager_id');
+
+        $incompleteDays = Punch::query()
+            ->select('user_id', 'work_date')
+            ->groupBy('user_id', 'work_date')
             ->havingRaw(
                 'SUM(CASE WHEN type = ? THEN 1 ELSE 0 END) > 0 AND SUM(CASE WHEN type = ? THEN 1 ELSE 0 END) = 0',
-                ['clock_in', 'clock_out'],
+                [PunchType::ClockIn->value, PunchType::ClockOut->value],
             );
 
-        // groupBy 付きクエリの count() は最初のグループの件数を返すため包む
-        return DB::query()->fromSub($days->toBase(), 'incomplete_days')->count();
+        $incomplete = DB::query()
+            ->fromSub($incompleteDays->toBase(), 'incomplete_days')
+            ->groupBy('user_id')
+            ->pluck(DB::raw('count(*)'), 'user_id');
+
+        $userIds = User::query()->pluck('id');
+
+        return $userIds
+            ->mapWithKeys(fn (int $id) => [$id => [
+                'pendingCorrections' => (int) $pending->get($id, 0),
+                'incompleteSessions' => (int) $incomplete->get($id, 0),
+                'subordinates' => (int) $subordinates->get($id, 0),
+            ]])
+            ->all();
     }
 
     /**
