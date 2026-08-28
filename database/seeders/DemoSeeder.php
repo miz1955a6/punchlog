@@ -42,6 +42,12 @@ class DemoSeeder extends Seeder
 
     public function run(): void
     {
+        if (User::query()->exists()) {
+            $this->command->warn('既存ユーザーがあるためデモデータの投入をスキップしました (migrate:fresh --seed を使ってください)。');
+
+            return;
+        }
+
         $timezone = (string) config('attendance.timezone');
         $today = CarbonImmutable::now($timezone)->toDateString();
         $thisMonth = substr($today, 0, 7);
@@ -71,40 +77,36 @@ class DemoSeeder extends Seeder
 
         foreach ([$lastMonth, $thisMonth] as $month) {
             foreach (BusinessDays::inMonth($month) as $date) {
-                if ($date > $today) {
+                if ($date >= $today) {
                     continue;
                 }
 
-                // 今日は全員が勤務中 (退勤打刻なし)。当日の勤務日は未退勤アラートの
-                // 対象外なので、固定時刻のままでも誤検知にはならない
-                $working = $date === $today;
-
                 // 管理者・上長も打刻する (打刻漏れアラートを渡辺だけに絞る)
-                $this->workday($admin, $date, '09:00', $working ? null : '18:00', 'office');
-                $this->workday($manager, $date, '09:00', $working ? null : '18:45', 'office');
+                $this->workday($admin, $date, '09:00', '18:00', 'office');
+                $this->workday($manager, $date, '09:00', '18:45', 'office');
 
                 // 常駐: 定時中心。修正申請が承認された日だけ 20:00 まで
-                $this->workday($tanaka, $date, '09:00', match (true) {
-                    $working => null,
-                    $date === $correctedDay => '20:00',
-                    default => '18:15',
-                }, 'client');
-                $this->workday($takahashi, $date, '09:30', $working ? null : '18:30', 'client');
+                $this->workday($tanaka, $date, '09:00', $date === $correctedDay ? '20:00' : '18:15', 'client');
+                // 高橋は稼働が少なく、精算幅の下限を割る見込みになる (F-11 の見どころ)
+                $this->workday($takahashi, $date, '10:00', '17:00', 'client');
 
                 // 社内: 残業が多く 36協定の上限に近づく
-                $this->workday($ito, $date, '09:00', $working ? null : '21:30', 'remote');
+                $this->workday($ito, $date, '09:00', '21:30', 'remote');
 
                 // 打刻漏れ: 当月の数日が抜けている
                 if (! in_array($date, $missingDays, true)) {
-                    $this->workday($watanabe, $date, '08:45', $working ? null : '17:45', 'office');
+                    $this->workday($watanabe, $date, '08:45', '17:45', 'office');
                 }
 
                 // 未退勤: 退勤打刻だけが落ちている日がある
-                $this->workday($nakamura, $date, '09:15', match (true) {
-                    $working, $date === $staleDay => null,
-                    default => '18:00',
-                }, 'office');
+                $this->workday($nakamura, $date, '09:15', $date === $staleDay ? null : '18:00', 'office');
             }
+        }
+
+        // 今日は全員が勤務中 (退勤打刻なし)。営業日ループの外に出しているのは、
+        // 土日・祝日にシードしても打刻画面が「勤務中」になるようにするため
+        foreach ([$admin, $manager, $tanaka, $takahashi, $ito, $watanabe, $nakamura] as $member) {
+            $this->workingNow($member, $today);
         }
 
         $this->flushPunches();
@@ -155,6 +157,33 @@ class DemoSeeder extends Seeder
         return array_values(array_filter(
             array_map(fn (int $index) => $elapsed[$index] ?? null, self::MISSING_DAY_INDEXES),
         ));
+    }
+
+    /**
+     * 今日の「勤務中」の打刻。現在時刻より後の打刻は作らない。
+     * 未来の打刻を入れると、その日に退勤を押したときに休憩が退勤より後になり、
+     * 集計が「休憩の整合性なし」= 未退勤扱いになって締めのブロッカーになる。
+     */
+    private function workingNow(User $user, string $date): void
+    {
+        $timezone = (string) config('attendance.timezone');
+        $now = CarbonImmutable::now($timezone);
+
+        $clockIn = CarbonImmutable::parse("{$date} 09:00", $timezone);
+        if ($clockIn->gt($now)) {
+            $clockIn = $now; // 早朝にシードした場合は「たった今出勤」にする
+        }
+
+        $this->punch($user, $date, PunchType::ClockIn, $clockIn, 'office');
+
+        foreach ([[PunchType::BreakStart, '12:00'], [PunchType::BreakEnd, '13:00']] as [$type, $time]) {
+            $at = CarbonImmutable::parse("{$date} {$time}", $timezone);
+            if ($at->gt($now)) {
+                return;
+            }
+
+            $this->punch($user, $date, $type, $at, 'office');
+        }
     }
 
     /**

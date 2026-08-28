@@ -133,6 +133,14 @@ class ClosingService
     /**
      * 未完了勤務 (出勤あり・退勤なしの勤務日) の件数。全ユーザー対象。
      */
+    /**
+     * 締めのブロッカーとなる未完了勤務の件数。
+     *
+     * F-10 の未退勤アラート (AlertService) と条件が異なるのは意図的。締めは
+     * 「その月に開いたままの勤務が 1 件でもあれば確定できない」ので、当日分も
+     * 経過時間も問わず数える。アラートは「対応が必要な放置」を出す画面なので、
+     * 勤務中を除外する。
+     */
     public function incompleteSessionCount(string $yearMonth): int
     {
         [$start, $end] = $this->monthRange($yearMonth);
