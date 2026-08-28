@@ -22,7 +22,7 @@ type MemberRow = {
     incompleteCount: number;
 };
 
-type MembersProps = {
+export type MembersProps = {
     month: string;
     members: MemberRow[];
 };

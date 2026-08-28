@@ -1,2 +1,6 @@
 resources/js/components/ui/*
 resources/views/mail/*
+
+# 自動生成 (tests/Feature/PropsContractTest.php)。Prettier をかけると PHP 側の
+# 出力と一致しなくなり、生成物の照合テストが落ちる
+tests/js/fixtures/props.generated.ts

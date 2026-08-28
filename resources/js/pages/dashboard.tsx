@@ -43,7 +43,7 @@ import type {
 import { dashboard } from '@/routes';
 import { store as punchStore } from '@/routes/punch';
 
-type DashboardProps = {
+export type DashboardProps = {
     state: WorkSessionState;
     workDate: string;
     punches: PunchRow[];

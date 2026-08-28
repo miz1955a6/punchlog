@@ -22,7 +22,7 @@ type CorrectionRow = {
     reviewComment: string | null;
 };
 
-type CorrectionsProps = {
+export type CorrectionsProps = {
     requests: CorrectionRow[];
 };
 

@@ -29,7 +29,7 @@ import {
     store as correctionsStore,
 } from '@/routes/corrections';
 
-type CreateProps = {
+export type CreateProps = {
     workDate: string;
     current: CorrectionPunchItem[];
 };

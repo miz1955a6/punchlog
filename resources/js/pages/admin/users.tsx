@@ -54,7 +54,7 @@ type IssuedCredential = {
     password: string;
 };
 
-type UsersProps = {
+export type UsersProps = {
     users: UserRow[];
     managerCandidates: { id: number; name: string }[];
     issuedCredential: IssuedCredential | null;

@@ -181,6 +181,8 @@ class AlertService
         return DB::query()->fromSub($incomplete->toBase(), 'incomplete_days')
             ->join('users', 'users.id', '=', 'incomplete_days.user_id')
             ->orderBy('incomplete_days.work_date')
+            // 同じ日に複数人が未退勤でも並びが決まるようにする
+            ->orderBy('users.id')
             ->get(['users.id as user_id', 'users.name as user_name', 'incomplete_days.work_date'])
             ->map(fn (object $row) => [
                 'userId' => (int) $row->user_id,

@@ -22,7 +22,7 @@ type Member = {
     active: boolean;
 };
 
-type AttendanceProps = {
+export type AttendanceProps = {
     month: string;
     prevMonth: string;
     nextMonth: string;
