@@ -5,12 +5,25 @@ use App\Enums\PunchType;
 use App\Enums\WorkLocation;
 use App\Models\Punch;
 use App\Models\User;
-use Illuminate\Support\Carbon;
 
 /**
  * WorkSession は「その勤務日に何が起きたか」の唯一の解釈者 (Issue #28)。
  * 集計サービスがここを迂回して打刻列を読み直さないよう、境界はここで固定する。
  */
+/**
+ * @return array<string, mixed>
+ */
+function punchRow(PunchType $type, string $time, string $location = 'office'): array
+{
+    return [
+        'type' => $type,
+        'punched_at' => jst("2026-08-26 {$time}")->utc(),
+        'work_date' => '2026-08-26',
+        'source' => 'web',
+        'work_location' => $location,
+    ];
+}
+
 function sessionFor(User $user, string $workDate): WorkSession
 {
     return WorkSession::fromPunches(
@@ -71,9 +84,9 @@ test('退勤打刻がない日は確定できず、実労働区間も空にな�
 test('対になっていない休憩開始が残る日は確定できない', function () {
     $user = User::factory()->create();
     $user->punches()->createMany([
-        ['type' => PunchType::ClockIn, 'punched_at' => jst('2026-08-26 09:00')->utc(), 'work_date' => '2026-08-26', 'source' => 'web', 'work_location' => 'office'],
-        ['type' => PunchType::BreakStart, 'punched_at' => jst('2026-08-26 12:00')->utc(), 'work_date' => '2026-08-26', 'source' => 'web', 'work_location' => 'office'],
-        ['type' => PunchType::ClockOut, 'punched_at' => jst('2026-08-26 18:00')->utc(), 'work_date' => '2026-08-26', 'source' => 'web', 'work_location' => 'office'],
+        punchRow(PunchType::ClockIn, '09:00'),
+        punchRow(PunchType::BreakStart, '12:00'),
+        punchRow(PunchType::ClockOut, '18:00'),
     ]);
 
     expect(sessionFor($user, '2026-08-26')->isComplete())->toBeFalse();
@@ -82,20 +95,50 @@ test('対になっていない休憩開始が残る日は確定できない', fu
 test('勤務の窓を外れた休憩を含む日は確定できない', function () {
     $user = User::factory()->create();
     $user->punches()->createMany([
-        ['type' => PunchType::ClockIn, 'punched_at' => jst('2026-08-26 09:00')->utc(), 'work_date' => '2026-08-26', 'source' => 'web', 'work_location' => 'office'],
-        ['type' => PunchType::BreakStart, 'punched_at' => jst('2026-08-26 17:00')->utc(), 'work_date' => '2026-08-26', 'source' => 'web', 'work_location' => 'office'],
+        punchRow(PunchType::ClockIn, '09:00'),
+        punchRow(PunchType::BreakStart, '17:00'),
         // 退勤より後に終わる休憩
-        ['type' => PunchType::BreakEnd, 'punched_at' => jst('2026-08-26 19:00')->utc(), 'work_date' => '2026-08-26', 'source' => 'web', 'work_location' => 'office'],
-        ['type' => PunchType::ClockOut, 'punched_at' => jst('2026-08-26 18:00')->utc(), 'work_date' => '2026-08-26', 'source' => 'web', 'work_location' => 'office'],
+        punchRow(PunchType::BreakEnd, '19:00'),
+        punchRow(PunchType::ClockOut, '18:00'),
     ]);
 
     expect(sessionFor($user, '2026-08-26')->isComplete())->toBeFalse();
 });
 
-test('勤務場所は出勤打刻のものを使う', function () {
-    Carbon::setTestNow(jst('2026-08-26 20:00'));
+test('休憩終了のない休憩開始が余る日は確定できない', function () {
     $user = User::factory()->create();
-    punchDay($user, '2026-08-26', '09:00', '18:00', [['12:00', '13:00']], 'client');
+    $user->punches()->createMany([
+        punchRow(PunchType::ClockIn, '09:00'),
+        punchRow(PunchType::BreakStart, '12:00'),
+        // 休憩開始が2つ続く (状態機械では作れないが、DB を直接触れば作れる)
+        punchRow(PunchType::BreakStart, '12:30'),
+        punchRow(PunchType::BreakEnd, '13:00'),
+        punchRow(PunchType::ClockOut, '18:00'),
+    ]);
+
+    expect(sessionFor($user, '2026-08-26')->isComplete())->toBeFalse();
+});
+
+test('休憩開始のない休憩終了が余る日も確定できない', function () {
+    $user = User::factory()->create();
+    $user->punches()->createMany([
+        punchRow(PunchType::ClockIn, '09:00'),
+        punchRow(PunchType::BreakEnd, '12:00'),
+        punchRow(PunchType::ClockOut, '18:00'),
+    ]);
+
+    // 開始だけを数えると素通りしてしまう非対称なケース
+    expect(sessionFor($user, '2026-08-26')->isComplete())->toBeFalse();
+});
+
+test('勤務場所は最初の打刻ではなく出勤打刻のものを使う', function () {
+    $user = User::factory()->create();
+    $user->punches()->createMany([
+        // 出勤より前に別の勤務場所の打刻が残っているケース
+        punchRow(PunchType::BreakEnd, '08:00', 'office'),
+        punchRow(PunchType::ClockIn, '09:00', 'client'),
+        punchRow(PunchType::ClockOut, '18:00', 'client'),
+    ]);
 
     expect(sessionFor($user, '2026-08-26')->workLocation())->toBe(WorkLocation::Client);
 });

@@ -17,6 +17,13 @@ use InvalidArgumentException;
  */
 final class WorkSession
 {
+    /** @var array<int, array{0: CarbonImmutable, 1: CarbonImmutable}>|null */
+    private ?array $breakIntervals = null;
+
+    private ?bool $complete = null;
+
+    private ?string $timezone = null;
+
     /**
      * @param  Collection<int, Punch>  $punches  時刻昇順の有効打刻
      */
@@ -87,6 +94,10 @@ final class WorkSession
      */
     public function breakIntervals(): array
     {
+        if ($this->breakIntervals !== null) {
+            return $this->breakIntervals;
+        }
+
         $intervals = [];
         $start = null;
 
@@ -99,7 +110,7 @@ final class WorkSession
             }
         }
 
-        return $intervals;
+        return $this->breakIntervals = $intervals;
     }
 
     /**
@@ -111,6 +122,15 @@ final class WorkSession
      */
     public function isComplete(): bool
     {
+        if ($this->complete !== null) {
+            return $this->complete;
+        }
+
+        return $this->complete = $this->deriveIsComplete();
+    }
+
+    private function deriveIsComplete(): bool
+    {
         $clockInAt = $this->clockInAt();
         $clockOutAt = $this->clockOutAt();
 
@@ -118,9 +138,13 @@ final class WorkSession
             return false;
         }
 
-        // 対になっていない休憩開始が残っていないか
-        $breakStarts = $this->punches->where('type', PunchType::BreakStart)->count();
-        if ($breakStarts !== count($this->breakIntervals())) {
+        // 対になっていない休憩打刻が残っていないか。開始・終了の両方を数える
+        // (開始だけを数えると、開始のない休憩終了が素通りする)
+        $breakPunches = $this->punches
+            ->whereIn('type', [PunchType::BreakStart, PunchType::BreakEnd])
+            ->count();
+
+        if ($breakPunches !== count($this->breakIntervals()) * 2) {
             return false;
         }
 
@@ -183,9 +207,10 @@ final class WorkSession
      */
     private function localTime(Punch $punch): CarbonImmutable
     {
-        return $punch->punched_at
-            ->toImmutable()
-            ->setTimezone((string) config('attendance.timezone'));
+        // 打刻ごとに config を引き直さない (1勤務日で数十回呼ばれる)
+        $this->timezone ??= (string) config('attendance.timezone');
+
+        return $punch->punched_at->toImmutable()->setTimezone($this->timezone);
     }
 
     public function state(): WorkSessionState
