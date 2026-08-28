@@ -46,17 +46,7 @@ export default function Login({ status, canResetPassword }: Props) {
                             </div>
 
                             <div className="grid gap-2">
-                                <div className="flex items-center">
-                                    <Label htmlFor="password">パスワード</Label>
-                                    {canResetPassword && (
-                                        <TextLink
-                                            href={request()}
-                                            className="ml-auto text-sm"
-                                        >
-                                            パスワードをお忘れですか?
-                                        </TextLink>
-                                    )}
-                                </div>
+                                <Label htmlFor="password">パスワード</Label>
                                 <PasswordInput
                                     id="password"
                                     name="password"
@@ -65,6 +55,16 @@ export default function Login({ status, canResetPassword }: Props) {
                                     placeholder="パスワード"
                                 />
                                 <InputError message={errors.password} />
+                                {/* パスワード欄より前に置くと、キーボードの
+                                    移動でパスワードより先にここへ来てしまう */}
+                                {canResetPassword && (
+                                    <TextLink
+                                        href={request()}
+                                        className="justify-self-end text-sm"
+                                    >
+                                        パスワードをお忘れですか?
+                                    </TextLink>
+                                )}
                             </div>
 
                             <div className="flex items-center space-x-3">

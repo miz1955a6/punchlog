@@ -5,7 +5,15 @@ export type Rgb = [number, number, number];
 
 /** `oklch(0.52 0.096 216)` と `oklch(47.3% 0.137 46.201)` の両方を読む */
 export function parseOklch(value: string): { l: number; c: number; h: number } {
-    const match = value.match(/oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)/i);
+    if (value.includes('/')) {
+        // 透明度つきは下地と合成しないと比が出せない。黙って落とすと
+        // コントラストを過大評価するので、読めないものとして扱う
+        throw new Error(`透明度つきの oklch は composite で扱うこと: ${value}`);
+    }
+
+    const match = value.match(
+        /oklch\(\s*([\d.]+%?)\s+([\d.]+)\s+([\d.]+)\s*\)/i,
+    );
 
     if (!match) {
         throw new Error(`oklch として読めません: ${value}`);

@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import Dashboard from '@/pages/dashboard';
+import { store as punchStore } from '@/routes/punch';
 import { router } from '../support/inertia';
 
 /**
@@ -67,7 +68,7 @@ describe('打刻画面の状態ごとの操作', () => {
         await userEvent.click(screen.getByRole('button', { name: '休憩開始' }));
 
         expect(router.post).toHaveBeenCalledWith(
-            expect.any(String),
+            punchStore().url,
             { type: 'break_start' },
             expect.anything(),
         );

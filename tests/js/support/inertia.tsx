@@ -62,7 +62,13 @@ export function Link({
     );
 }
 
-/** 遷移は起きない。呼ばれたことだけを検証する */
+/**
+ * 遷移は起きない。呼ばれたことだけを検証する。
+ *
+ * `on` はイベント購読の解除関数を返す (use-flash-toast が購読する)。
+ * ここにない API を使う画面をテストしたくなったら、本物に合わせて足すこと。
+ * 本物の型と突き合わせる仕組みはないため、足りないと実行時に落ちる。
+ */
 export const router = {
     get: vi.fn(),
     post: vi.fn(),
@@ -71,4 +77,10 @@ export const router = {
     delete: vi.fn(),
     visit: vi.fn(),
     reload: vi.fn(),
+    cancel: vi.fn(),
+    flushAll: vi.fn(),
+    prefetch: vi.fn(),
+    remember: vi.fn(),
+    restore: vi.fn(),
+    on: vi.fn(() => () => {}),
 };

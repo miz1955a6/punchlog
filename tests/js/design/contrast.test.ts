@@ -29,6 +29,11 @@ const tokenPairs: [foreground: string, background: string][] = [
     ['popover-foreground', 'popover'],
     ['muted-foreground', 'background'],
     ['muted-foreground', 'card'],
+    // bg-muted の上の text-muted-foreground (精算幅バッジ・打刻の状態)。
+    // 面が明るいぶんいちばん厳しく、ここだけ 4.34:1 で落ちていた
+    ['muted-foreground', 'muted'],
+    // destructive の Alert 本文 (打刻エラー・営業日エラー)
+    ['destructive-foreground', 'card'],
     ['primary-foreground', 'primary'],
     ['secondary-foreground', 'secondary'],
     ['accent-foreground', 'accent'],
@@ -63,6 +68,33 @@ describe('配色トークンのコントラスト', () => {
         it.each(tokenPairs)('%s は %s の上で 4.5:1 以上', (fg, bg) => {
             expect(
                 contrastRatio(oklchToSrgb(tokens[fg]), oklchToSrgb(tokens[bg])),
+            ).toBeGreaterThanOrEqual(MIN_TEXT);
+        });
+
+        it('destructive の Alert 本文は 80% でも読める', () => {
+            // alert.tsx は本文を text-destructive-foreground/80 で描く
+            const text = composite(
+                oklchToSrgb(tokens['destructive-foreground']),
+                0.8,
+                oklchToSrgb(tokens.card),
+            );
+
+            expect(
+                contrastRatio(text, oklchToSrgb(tokens.card)),
+            ).toBeGreaterThanOrEqual(MIN_TEXT);
+        });
+
+        it('destructive のバッジとボタン (白文字) が読める', () => {
+            // badge.tsx / button.tsx は bg-destructive text-white。
+            // ダークだけ dark:bg-destructive/60 と薄くなる
+            const surface = composite(
+                oklchToSrgb(tokens.destructive),
+                tokens === dark ? 0.6 : 1,
+                oklchToSrgb(tokens.card),
+            );
+
+            expect(
+                contrastRatio(oklchToSrgb('oklch(1 0 0)'), surface),
             ).toBeGreaterThanOrEqual(MIN_TEXT);
         });
 

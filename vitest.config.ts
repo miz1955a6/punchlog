@@ -13,6 +13,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
     plugins: [react()],
     resolve: {
+        // `@/` は tsconfig.json の paths と同じ内容を持つ。Vite 側は
+        // laravel-vite-plugin が解決するため、ここだけ別に書く必要がある
         alias: [
             {
                 find: /^@inertiajs\/react$/,
@@ -31,6 +33,9 @@ export default defineConfig({
         environment: 'jsdom',
         setupFiles: ['tests/js/support/setup.ts'],
         include: ['tests/js/**/*.test.{ts,tsx}'],
+        // vi.fn() の呼び出し履歴は restoreMocks では消えない (Vitest 3 以降)。
+        // clearMocks がないと router の呼び出しが同じファイル内で漏れる
+        clearMocks: true,
         restoreMocks: true,
     },
 });

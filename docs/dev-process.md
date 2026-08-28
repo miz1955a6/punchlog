@@ -53,6 +53,8 @@ Haiku は使用しない(プロジェクト方針)。
   docker run --rm -v "$PWD":/app -w /app node:24-bookworm-slim npm install --package-lock-only
   ```
 
+  ズレたまま気づかないことがないよう、`composer setup`(CI が回す唯一の npm 手順)は `npm install` ではなく **`npm ci`** を使う。`npm install` はランナー側で lockfile を直してしまい、Docker の `npm ci` で初めて落ちる
+
 ### フロントエンドのテスト方針
 
 サーバ側の Pest は `assertInertia` で **props までしか見ない**。props から先(描画)は Vitest + Testing Library で守る。分担は次のとおり。

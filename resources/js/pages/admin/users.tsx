@@ -281,7 +281,7 @@ export default function Users({
                     <section key={group.title} className="flex flex-col gap-2">
                         <div className="flex items-baseline gap-2">
                             <h2
-                                className={`text-base font-semibold${group.muted ? 'text-muted-foreground' : ''}`}
+                                className={`text-base font-semibold ${group.muted ? 'text-muted-foreground' : ''}`}
                             >
                                 {group.title}
                             </h2>
