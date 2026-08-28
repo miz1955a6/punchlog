@@ -139,6 +139,7 @@ composer run dev                       # http://localhost:8000
 - [デザイン方針](docs/design-guidelines.md) — shadcn/ui 準拠・状態表示規約・レスポンシブ原則
 - [ADR(設計判断記録)](docs/adr/) — スタック選定、シングルテナント、打刻を一次データとする方針など
 - [開発プロセス](docs/dev-process.md) — Issue 駆動・モデル使い分け・品質ゲート
+- [デプロイ手順](docs/deployment.md) — 要件・環境変数・リリース手順・デプロイ前チェックリスト
 
 ## 開発プロセス
 

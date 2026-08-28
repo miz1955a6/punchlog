@@ -1,0 +1,116 @@
+# デプロイ手順
+
+本番環境の要件・手順・チェックリスト。環境変数の雛形は [`.env.production.example`](../.env.production.example) にある。
+
+> このドキュメントは手順書であり、実際のデプロイ(ホスティングの契約・ドメイン・シークレット登録)は未実施。
+
+## 要件
+
+| 項目 | 要件 | 備考 |
+|------|------|------|
+| PHP | 8.5 以上 | 拡張: `pdo_pgsql`, `mbstring`, `intl`, `bcmath` |
+| Node | 22 以上 | ビルド時のみ。実行時には不要 |
+| DB | PostgreSQL 16 以上 | `btree_gist` 拡張が必要(後述) |
+| Web | HTTPS 必須 | パスキー(WebAuthn)は Secure Context でのみ動作する |
+
+### PostgreSQL の btree_gist 拡張
+
+アサイン期間の重複禁止に EXCLUDE 制約を使っており、マイグレーションが `CREATE EXTENSION IF NOT EXISTS btree_gist` を実行する([ER図](er-diagram.md))。
+
+- 拡張の作成には**スーパーユーザー相当の権限**が必要なマネージドサービスがある(Fly Postgres・Render・Supabase は可、一部の RDS 系はパラメータグループの設定が必要)
+- 権限がない場合は、DB 管理者に `CREATE EXTENSION btree_gist;` を先に実行してもらう。拡張さえ入っていればマイグレーションは `IF NOT EXISTS` で通る
+- 拡張が使えない環境では EXCLUDE 制約が作られず、期間の重複禁止は**アプリ層の検証のみ**になる(`Assignment::booted` + 社員行のロック)。同時書き込みに対する最後の砦が失われるため、本番では拡張を有効にすること
+
+## デプロイ手順
+
+### 1. 環境変数
+
+`.env.production.example` をもとに、ホスティングのシークレット管理へ登録する。最低限、以下は必ず設定・確認する。
+
+- `APP_KEY` — `php artisan key:generate --show` で生成した値
+- `APP_DEBUG=false` — true のままだとスタックトレースと環境変数が露出する
+- `APP_URL` — HTTPS の実 URL(署名付き URL・パスキーの RP ID に影響する)
+- `SESSION_SECURE_COOKIE=true`, `SESSION_ENCRYPT=true`
+- `DB_*` — PostgreSQL の接続情報
+- `MAIL_*` — パスワード再設定・メール確認に必要。`log` のままだとメールが飛ばない
+
+### 2. ビルド
+
+```bash
+composer install --no-dev --optimize-autoloader
+npm ci && npm run build
+```
+
+### 3. リリース(デプロイのたびに実行)
+
+```bash
+php artisan migrate --force
+php artisan config:cache
+php artisan route:cache
+php artisan view:cache
+```
+
+`config:cache` 後は `env()` が config 外で機能しなくなる。本アプリは `config/attendance.php` 経由でのみ `env()` を読むため問題ないが、この方針は維持すること。
+
+### 4. 常駐プロセス
+
+| プロセス | コマンド | 用途 |
+|---|---|---|
+| Web | php-fpm + nginx など | アプリ本体 |
+| キュー | `php artisan queue:work` | メール送信(パスワード再設定・メール確認) |
+| スケジューラ | `php artisan schedule:run` を毎分 | 現時点で定期ジョブはないが、将来の日次集計・通知用 |
+
+キュー・スケジューラは、メール送信を使わない構成なら省略できる。
+
+### 5. 初期データ
+
+管理者ユーザーを作る専用シーダーは用意していない。初回のみ tinker で作成する。
+
+```php
+App\Models\User::create([
+    'name' => '管理者',
+    'email' => 'admin@example.com',
+    'password' => Hash::make('...'),
+    'role' => App\Enums\Role::Admin,
+    'email_verified_at' => now(),
+]);
+```
+
+デモデータ用の `DemoSeeder` は**本番では実行しない**(固定パスワード `password` のユーザーを7名作る)。
+
+## ホスティング別のメモ
+
+### Fly.io
+
+- `fly launch` が Laravel を検出して Dockerfile と `fly.toml` を生成する。リージョンは `nrt`(東京)を選ぶ
+- `fly postgres create` で DB を作り、`fly postgres attach` でアプリに接続する(`DATABASE_URL` が入る。本アプリは `DB_*` を使うため、`fly secrets set` で個別に設定するか `DB_URL` を使う)
+- リリースコマンド(`[deploy] release_command`)に `php artisan migrate --force` を設定する
+- `btree_gist` は Fly Postgres の `postgres` ユーザーで作成できる
+
+### Render
+
+- `render.yaml` に Web Service(Docker)+ PostgreSQL を宣言する
+- 無料の PostgreSQL インスタンスは**90日で期限切れ**になる。ポートフォリオの常設公開には有料プランか別サービスを検討する
+- ビルドコマンドで `composer install --no-dev && npm ci && npm run build`、スタートコマンドの前に `php artisan migrate --force`
+
+### Laravel Cloud
+
+- リポジトリを接続するだけで PHP・Node のビルドと PostgreSQL が構成される
+- 設定ファイルがリポジトリに残らないため、ポートフォリオとして「デプロイ構成を設計した」ことを示す成果物は少ない
+
+## デプロイ前チェックリスト
+
+- [ ] `APP_DEBUG=false` / `APP_ENV=production`
+- [ ] `APP_KEY` を設定済み(未設定だとセッションと暗号化が壊れる)
+- [ ] HTTPS で配信され、`SESSION_SECURE_COOKIE=true`
+- [ ] PostgreSQL に `btree_gist` が入っており、`assignments_no_overlap` 制約が作られている
+  ```sql
+  SELECT conname FROM pg_constraint WHERE conname = 'assignments_no_overlap';
+  ```
+- [ ] `punches_daily_bound_unique` / `correction_requests_pending_unique` の部分一意インデックスが存在する
+  ```sql
+  SELECT indexname FROM pg_indexes WHERE indexname LIKE '%_unique';
+  ```
+- [ ] 祝日カレンダー(`config/attendance.php` の `holidays`)に**来年分**が入っている。欠けているとアラート画面の該当セクションが縮退する([ADR-0006](adr/0006-alerts-in-scope.md))
+- [ ] メール送信が届く(パスワード再設定を1度試す)
+- [ ] `DemoSeeder` を実行していない
