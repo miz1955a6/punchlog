@@ -133,8 +133,11 @@ class User extends Authenticatable implements PasskeyUser
     }
 
     /**
-     * F-02 の閲覧境界で絞る。上長は直属の部下のみ、管理者は全員 (ADR-0009)。
-     * 1件ごとの判定は UserPolicy::viewAttendance が持つ。
+     * F-02 の閲覧境界で絞る。本人 + 直属の部下、管理者は全員 (ADR-0009)。
+     * 1件ごとの判定は UserPolicy::viewAttendance が持ち、両者は同じ集合を表す。
+     *
+     * 本人を含めるのは、アラート (F-10) が「本人と上長に一覧表示する」ため。
+     * 除くと上長は自分の打刻漏れだけ見えない。
      *
      * @param  Builder<User>  $query
      */
@@ -142,7 +145,11 @@ class User extends Authenticatable implements PasskeyUser
     {
         $query->when(
             ! $viewer->isAdmin(),
-            fn (Builder $subordinates) => $subordinates->where('manager_id', $viewer->id),
+            fn (Builder $visible) => $visible->where(
+                fn (Builder $scope) => $scope
+                    ->where('manager_id', $viewer->id)
+                    ->orWhereKey($viewer->id),
+            ),
         );
     }
 

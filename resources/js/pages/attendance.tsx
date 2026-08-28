@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, setLayoutProps } from '@inertiajs/react';
 import { MonthNav } from '@/components/month-nav';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,7 +11,10 @@ import {
 import type { AttendanceDay, AttendanceTotals } from '@/lib/attendance';
 import { index as attendanceIndex } from '@/routes/attendance';
 import { create as correctionsCreate } from '@/routes/corrections';
-import { attendance as membersAttendance } from '@/routes/members';
+import {
+    attendance as membersAttendance,
+    index as membersIndex,
+} from '@/routes/members';
 
 type Member = {
     id: number;
@@ -45,6 +48,20 @@ export default function Attendance({
     totals,
     member,
 }: AttendanceProps) {
+    // 画面を共用しているため、パンくずは表示中の対象に合わせて差し替える
+    // (固定にするとメンバーの勤怠なのに「勤怠」= 自分の勤怠へ戻ってしまう)
+    setLayoutProps({
+        breadcrumbs: member
+            ? [
+                  { title: 'メンバー', href: membersIndex() },
+                  {
+                      title: member.name,
+                      href: membersAttendance({ member: member.id }),
+                  },
+              ]
+            : [{ title: '勤怠', href: attendanceIndex() }],
+    });
+
     // 月移動のリンク先は「自分の勤怠」と「メンバーの勤怠」で変わる
     const monthHref = (target: string) =>
         member
@@ -265,12 +282,3 @@ export default function Attendance({
         </>
     );
 }
-
-Attendance.layout = {
-    breadcrumbs: [
-        {
-            title: '勤怠',
-            href: attendanceIndex(),
-        },
-    ],
-};

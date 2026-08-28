@@ -166,7 +166,10 @@ export default function Alerts({
                                 <MemberLink
                                     userId={row.userId}
                                     name={row.userName}
-                                    month={row.dates[0]?.slice(0, 7)}
+                                    // 未締めの前月が先頭に来るため、最新の欠落日の月へ送る
+                                    month={row.dates[
+                                        row.dates.length - 1
+                                    ]?.slice(0, 7)}
                                 />
                                 <span className="text-muted-foreground">
                                     {row.dates

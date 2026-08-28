@@ -96,6 +96,55 @@ test('月の指定が効き、不正な月は当月にフォールバックす�
         ->assertInertia(fn (Assert $page) => $page->where('month', '2026-08'));
 });
 
+test('メンバー一覧: 上長は本人と直属の部下だけが並ぶ', function () {
+    $manager = User::factory()->manager()->create(['name' => '上長']);
+    User::factory()->managedBy($manager)->create(['name' => '部下']);
+    User::factory()->create(['name' => '他部署']);
+
+    $this->actingAs($manager)
+        ->get(route('members.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('members/index')
+            ->where('members.0.name', '上長')
+            ->where('members.0.self', true)
+            ->where('members.1.name', '部下')
+            ->count('members', 2));
+});
+
+test('メンバー一覧: 管理者は全員、一般社員は開けない', function () {
+    $admin = User::factory()->admin()->create();
+    User::factory()->create();
+
+    $this->actingAs($admin)
+        ->get(route('members.index'))
+        ->assertInertia(fn (Assert $page) => $page->count('members', 2));
+
+    $this->actingAs(User::factory()->create())
+        ->get(route('members.index'))
+        ->assertForbidden();
+});
+
+test('自分自身をメンバー経路で開いても修正申請の導線が消えない', function () {
+    $admin = User::factory()->admin()->create();
+
+    // 管理者は自分もアラートに載るため、自分の名前をクリックしうる
+    $this->actingAs($admin)
+        ->get(route('members.attendance', $admin))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('member', null));
+});
+
+test('アラートの閲覧境界は本人を含む (上長は自分の打刻漏れも見られる)', function () {
+    $manager = User::factory()->manager()->create(['name' => '上長']);
+    punchDay($manager, '2026-08-20', '09:00', null);
+
+    $this->actingAs($manager)
+        ->get(route('alerts.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('incomplete.0.userName', '上長'));
+});
+
 test('自分の勤怠画面では member が null になる (修正申請の導線を出す側)', function () {
     $employee = User::factory()->create();
 
