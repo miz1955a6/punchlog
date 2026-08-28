@@ -32,8 +32,8 @@ type AlertsProps = {
 };
 
 const levelStyles = {
-    caution: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-    warning: 'bg-red-500/15 text-red-600 dark:text-red-400',
+    caution: 'bg-amber-500/15 text-amber-800 dark:text-amber-400',
+    warning: 'bg-red-500/15 text-red-800 dark:text-red-400',
 } as const;
 
 const settlementLabels = {
@@ -67,8 +67,8 @@ function MemberLink({
 
 const settlementStyles = {
     ok: 'bg-muted text-muted-foreground',
-    below: 'bg-red-500/15 text-red-600 dark:text-red-400',
-    above: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+    below: 'bg-red-500/15 text-red-800 dark:text-red-400',
+    above: 'bg-amber-500/15 text-amber-800 dark:text-amber-400',
 } as const;
 
 /**

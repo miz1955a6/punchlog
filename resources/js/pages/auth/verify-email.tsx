@@ -12,7 +12,7 @@ export default function VerifyEmail({ status }: { status?: string }) {
             <Head title="メールアドレスの確認" />
 
             {status === 'verification-link-sent' && (
-                <div className="mb-4 text-center text-sm font-medium text-green-600">
+                <div className="mb-4 text-center text-sm font-medium text-green-800 dark:text-green-400">
                     登録時のメールアドレスに新しい確認リンクを送信しました。
                 </div>
             )}

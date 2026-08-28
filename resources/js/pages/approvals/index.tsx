@@ -185,7 +185,7 @@ export default function Approvals({ requests }: ApprovalsProps) {
                     <div className="flex flex-col gap-2">
                         <Label htmlFor="reject-comment">差戻し理由(必須)</Label>
                         {errors.comment && (
-                            <p className="text-sm text-red-600 dark:text-red-400">
+                            <p className="text-sm text-red-800 dark:text-red-400">
                                 {errors.comment}
                             </p>
                         )}

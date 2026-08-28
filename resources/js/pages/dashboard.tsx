@@ -54,7 +54,7 @@ type DashboardProps = {
 const stateStyles: Record<WorkSessionState, string> = {
     not_started: 'bg-muted text-muted-foreground',
     working: 'bg-primary text-primary-foreground',
-    on_break: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
+    on_break: 'bg-amber-500/15 text-amber-800 dark:text-amber-400',
     finished: 'bg-muted text-muted-foreground',
 };
 
