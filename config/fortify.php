@@ -161,7 +161,8 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // 自己登録は開放しない。社員アカウントは管理者がユーザー管理画面 (F-09) で
+        // 発行する。勤怠は誰の記録かが権限と紐づくため、名乗り出た人を社員にはしない
         Features::resetPasswords(),
         Features::emailVerification(),
         Features::twoFactorAuthentication([

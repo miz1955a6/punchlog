@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\AssignmentController;
 use App\Http\Controllers\Admin\ClosingController;
+use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Attendance\AlertController;
 use App\Http\Controllers\Attendance\ApprovalController;
 use App\Http\Controllers\Attendance\AttendanceController;
@@ -32,6 +33,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('closings/close', [ClosingController::class, 'close'])->name('closings.close');
         Route::post('closings/reopen', [ClosingController::class, 'reopen'])->name('closings.reopen');
         Route::get('closings/csv', [ClosingController::class, 'csv'])->name('closings.csv');
+
+        Route::get('users', [UserController::class, 'index'])->name('users.index');
+        Route::post('users', [UserController::class, 'store'])->name('users.store');
+        Route::patch('users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::post('users/{user}/deactivate', [UserController::class, 'deactivate'])->name('users.deactivate');
+        Route::post('users/{user}/reactivate', [UserController::class, 'reactivate'])->name('users.reactivate');
+        Route::post('users/{user}/reset-password', [UserController::class, 'resetPassword'])->name('users.resetPassword');
 
         Route::get('assignments', [AssignmentController::class, 'index'])->name('assignments.index');
         Route::post('assignments', [AssignmentController::class, 'store'])->name('assignments.store');
