@@ -105,13 +105,24 @@ Haiku は使用しない(プロジェクト方針)。
 - 🔎 DB 制約(部分一意・EXCLUDE)のテストは CI の PostgreSQL ジョブで実施。**このジョブは2回仕事をした**(`pluck` の方言差、シーケンス由来の ID 揺れ)。SQLite だけならどちらも本番まで残っていた
 - 👤 **クエリや DB 制約に触る変更は、PR 前に手元でも PostgreSQL でテストを流す**(`docker compose up -d pgsql` + `DB_CONNECTION=pgsql ... php artisan test`)。SQLite では方言差と DB 制約が露見せず、CI で初めて落ちる
 - 🔎 `composer ci:check` = ESLint + Prettier + tsc + **Vitest** + `composer test`(CI が回すのはこれ)
-- 👤 **npm の依存を足したら `package-lock.json` は Linux で作り直す**。macOS で `npm install` すると Linux 用の optional 依存(`@emnapi/*` など)が落ち、Docker の `npm ci` が `Missing: ... from lock file` で失敗する(2回踏んだ)
+- 🔎 **npm の依存を足したら `package-lock.json` は Linux で作り直す**。macOS で `npm install` すると Linux 用の optional 依存(`@emnapi/*` など)が落ち、Docker の `npm ci` が `Missing: ... from lock file` で失敗する(2回踏んだ)
 
   ```bash
   docker run --rm -v "$PWD":/app -w /app node:24-bookworm-slim npm install --package-lock-only
   ```
 
-  🔎 ズレたまま気づかないことがないよう、`composer setup`(CI が回す唯一の npm 手順)は `npm install` ではなく **`npm ci`** を使う。この手順を文書に書いただけの状態では**2回目の事故が起きた**。止まったのはゲートに変えてから。`npm install` はランナー側で lockfile を直してしまい、Docker の `npm ci` で初めて落ちる
+  🔎 ズレたまま気づかないことがないよう、`composer setup` は `npm install` ではなく **`npm ci`** を使う。`npm install` はランナー側で lockfile を直してしまい、Docker の `npm ci` で初めて落ちる。この手順を文書に書いただけの状態では**2回目の事故が起きた**。止まったのはゲートに変えてから。
+
+- 🔎 **`Docker image` ジョブ**がイメージをビルドし、PostgreSQL 相手に起動して次を確認する。イメージは長らく CI で一度もビルドされておらず、`Dockerfile` の破損は「デプロイしようとした時」にしか分からなかった
+  - マイグレーションがイメージから流せること(デプロイ手順と同じく起動時ではなく明示的に1回)
+  - `/up` が応答すること。**ただし `/up` は middleware の外に登録されるので、見ているのは起動と設定キャッシュだけ**で、DB もセッションも通らない
+  - コンテナが起動したままであること(`docker run --detach` は作った時点で成功するため)
+  - `/login` がビルド済み資産を読むこと(ここは DB とセッションを通る)
+  - `VITE_APP_NAME` が**資産に**焼き込まれていること。HTML の `<title>` は `APP_NAME`(Blade)から出るので、ページを見ても検証にならない
+  - 実行ユーザー(www-data)から `/var/www/html` 自身・`public/`・`public/index.php`・`vendor` が**書き込めない**こと。ベースイメージは `/var/www/html` を www-data 所有で配るため、`chown root:root` が外れると `public/` ごと差し替えられる
+  - `storage/logs`・`storage/framework/{sessions,views,cache/data}`・`bootstrap/cache` に書けること
+
+  **このジョブでも捕まえられないもの**(承知のうえで外している): `compose.yaml` の経路、amd64 以外のアーキテクチャ、HTTPS 前提の設定(`SESSION_SECURE_COOKIE` は平文の CI では立てられない)、認証後の画面と POST(CSRF・セッション継続)、`.dockerignore` の漏れ、再起動時の挙動、`queue:work` / `schedule:run`、イメージのサイズと脆弱性
 
 ### フロントエンドのテスト方針
 

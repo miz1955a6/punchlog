@@ -46,7 +46,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:18
+        image: postgres:18@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
         env:
           POSTGRES_DB: punchlog_test
           POSTGRES_USER: punchlog
@@ -91,3 +91,131 @@ jobs:
 
       - name: Run Tests
         run: php artisan test
+
+  # イメージは CI で一度もビルドされていなかったため、Dockerfile の破損や
+  # lockfile に残った Linux 用 optional 依存の欠落が「デプロイしようとした時」に
+  # しか分からなかった (lockfile の事故は2回起きている)。
+  #
+  # ビルドが通るだけでは AUTORUN_* やファイル権限の事故を捕まえられないので、
+  # 本番と同じ PostgreSQL 相手に起動し、ヘルスチェックに応答するまで見る。
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
+        env:
+          POSTGRES_DB: punchlog
+          POSTGRES_USER: punchlog
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --tag punchlog:ci .
+
+      # 起動に要る分だけを渡す。.env.production.example の全部ではない
+      # (SESSION_SECURE_COOKIE は HTTPS 前提なので、平文の CI では再現できない)。
+      # APP_KEY は使い捨てをここで作る — リポジトリに置くと本番に紛れ込みうる。
+      # 置き場所をワークスペースの外にするのは、ビルドコンテキストに入ることと
+      # 手元で再現したときに commit してしまうことを避けるため
+      - name: Prepare runtime env
+        run: |
+          {
+            echo "APP_NAME=PunchLog"
+            echo "APP_ENV=production"
+            echo "APP_KEY=base64:$(openssl rand -base64 32)"
+            echo "APP_DEBUG=false"
+            echo "APP_URL=http://127.0.0.1:8080"
+            # 既定の stack/single はコンテナ内のファイルに書くため、
+            # 失敗しても docker logs に理由が出ない
+            echo "LOG_CHANNEL=stderr"
+            echo "DB_CONNECTION=pgsql"
+            echo "DB_HOST=127.0.0.1"
+            echo "DB_PORT=5432"
+            echo "DB_DATABASE=punchlog"
+            echo "DB_USERNAME=punchlog"
+            echo "DB_PASSWORD=password"
+            echo "SESSION_DRIVER=database"
+            echo "CACHE_STORE=database"
+            echo "QUEUE_CONNECTION=database"
+          } > "$RUNNER_TEMP/runtime.env"
+
+      # デプロイ手順と同じく、マイグレーションは起動時ではなく明示的に1回流す
+      - name: Run migrations from the image
+        run: docker run --rm --network host --env-file "$RUNNER_TEMP/runtime.env" punchlog:ci php artisan migrate --force
+
+      - name: Start container
+        run: docker run --detach --name punchlog --network host --env-file "$RUNNER_TEMP/runtime.env" punchlog:ci
+
+      - name: Wait for health check
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/up > /dev/null 2>&1; then
+              echo "healthy after ${attempt} attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "コンテナが /up に応答しませんでした"
+          curl --fail --silent --show-error http://127.0.0.1:8080/up || true
+          exit 1
+
+      # docker run --detach はコンテナを作った時点で成功する。落ちていても
+      # host ネットワークでは別のリスナーが 8080 に応えうるので、生存を直接見る
+      - name: Verify the container is still running
+        run: |
+          docker inspect --format '{{.State.Running}}' punchlog | grep -qx true \
+            || { echo "コンテナが起動していません"; exit 1; }
+
+      # /up は middleware の外に登録されるルートで、DB もセッションも通らない。
+      # 画面が出るところまでは /login で見る (ここは DB とセッションを使う)
+      - name: Verify the built assets are served
+        run: |
+          curl --fail --silent http://127.0.0.1:8080/login \
+            | grep -q '/build/assets/app-' \
+            || { echo "ビルド済み資産が読み込まれていません"; exit 1; }
+
+      # VITE_APP_NAME はビルド時に資産へ焼き込まれるもので、HTML の <title> は
+      # APP_NAME (Blade 側) から出る。ページを見ても検証にならないため資産を直接見る。
+      # --build-arg VITE_APP_NAME=Laravel でビルドすると 0 件になることを確認済み
+      - name: Verify VITE_APP_NAME is baked into the bundle
+        run: |
+          docker exec punchlog sh -c 'grep -q PunchLog public/build/assets/app-*.js' \
+            || { echo "VITE_APP_NAME が資産に焼き込まれていません"; exit 1; }
+
+      # 本番相当の権限 (アプリのファイルは root 所有) が壊れていないか。
+      # ベースイメージは /var/www/html を www-data 所有で配るため、Dockerfile が
+      # chown root:root している。ここが戻ると public/ ごと差し替えられる。
+      # test ! -w は対象が無いときも真になるので、存在確認と対にする
+      - name: Verify the app files stay read-only for the runtime user
+        run: |
+          docker exec punchlog sh -c '
+            for path in . public public/index.php vendor; do
+              test -e "$path" || { echo "$path がありません"; exit 1; }
+              test ! -w "$path" || { echo "$path を実行ユーザーが書き換えられます"; exit 1; }
+            done
+          ' || exit 1
+          docker exec punchlog sh -c '
+            for path in storage storage/logs storage/framework/sessions \
+                        storage/framework/views storage/framework/cache/data \
+                        bootstrap/cache; do
+              test -w "$path" || { echo "$path に書き込めません"; exit 1; }
+            done
+          ' || exit 1
+
+      - name: Show container logs
+        if: always()
+        run: docker logs punchlog || true
