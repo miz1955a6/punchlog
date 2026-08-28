@@ -69,6 +69,10 @@ class AttendanceCalculator
      * 打刻の取得を1クエリにまとめるためにある。ユーザーごとに forMonth を
      * 呼ぶと人数分のクエリが出る (非機能要件「N+1 を作らない」)。
      *
+     * 戻り値は渡した $users の user_id だけをキーに持つ。別の集合で引くと
+     * 未定義キーになるため、呼び出し側は渡したものと同じ集合を回すこと。
+     * 人数が多い場合は呼び出し側でチャンクする (打刻を一度に載せないため)。
+     *
      * @param  Collection<int, User>  $users
      * @return array<int, MonthlyAttendance> user_id をキーとする
      */

@@ -19,6 +19,9 @@ use Inertia\Response;
 
 class ClosingController extends Controller
 {
+    /** 給与CSVで一度に集計する人数。メモリと発行クエリ数の折り合い */
+    private const CSV_CHUNK = 100;
+
     public function index(Request $request, ClosingService $service): Response
     {
         $this->adminUser($request);
@@ -83,23 +86,27 @@ class ClosingController extends Controller
 
         // 無効化ユーザーも対象に残す (ADR-0009: 保存義務・勤務月の給与支払)
         $users = User::query()->select(['id', 'name', 'email'])->orderBy('id')->get();
-        // 打刻の取得を1クエリにまとめる (社員数に比例したクエリを出さない)
-        $summaries = $calculator->forUsers($users, $month);
 
-        foreach ($users as $user) {
-            $attendance = $summaries[$user->id];
-            $rows[] = [
-                (string) $user->id,
-                $user->name,
-                $user->email,
-                $month,
-                (string) $attendance->actualMinutes,
-                (string) $attendance->statutoryMinutes,
-                (string) ($attendance->roundedOvertimeMinutes - $attendance->roundedOvertimeOverSixtyMinutes),
-                (string) $attendance->roundedOvertimeOverSixtyMinutes,
-                (string) $attendance->roundedNightMinutes,
-                (string) $attendance->incompleteCount,
-            ];
+        // 打刻はまとめて取るが、全社員分を同時に載せない。ユーザー行は退職者も
+        // 残るため運用年数とともに増え、一括だとメモリが線形に伸びる
+        foreach ($users->chunk(self::CSV_CHUNK) as $chunk) {
+            $summaries = $calculator->forUsers($chunk, $month);
+
+            foreach ($chunk as $user) {
+                $attendance = $summaries[$user->id];
+                $rows[] = [
+                    (string) $user->id,
+                    $user->name,
+                    $user->email,
+                    $month,
+                    (string) $attendance->actualMinutes,
+                    (string) $attendance->statutoryMinutes,
+                    (string) ($attendance->roundedOvertimeMinutes - $attendance->roundedOvertimeOverSixtyMinutes),
+                    (string) $attendance->roundedOvertimeOverSixtyMinutes,
+                    (string) $attendance->roundedNightMinutes,
+                    (string) $attendance->incompleteCount,
+                ];
+            }
         }
 
         $service->auditCsvExport($admin, $month, count($rows) - 1);
