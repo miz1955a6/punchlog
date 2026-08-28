@@ -64,7 +64,7 @@ class AlertService
 
         return [
             'missing' => $missing,
-            'incomplete' => $this->incompleteSessions($all),
+            'incomplete' => $this->incompleteSessions($all, $today),
             'overtime' => $this->overtimeWatch($active, $attendance),
             'settlement' => $settlement,
             'calendarError' => $calendarError,
@@ -141,16 +141,20 @@ class AlertService
     }
 
     /**
-     * 未退勤: 出勤打刻はあるが退勤打刻のない勤務日 (全期間)。
+     * 未退勤: 出勤打刻はあるが退勤打刻のない勤務日。
      * 無効化ユーザーも含める (締めブロッカーの解消は管理者の仕事)。
      *
-     * 勤務中のセッションを打刻漏れとして誤報しないよう、最終打刻から
-     * reclock_in_after_hours (打刻順序の例外と同じ閾値) を過ぎたものだけを報告する。
+     * 勤務中のセッションを誤報しないための条件が 2 つある:
+     *
+     * - 今日の勤務日は対象外。開いたままなのが正常な状態で、その日のうちに
+     *   「打刻し忘れ」かどうかは判定できない
+     * - 最終打刻から reclock_in_after_hours (打刻順序の例外と同じ閾値) を経過。
+     *   日跨ぎ勤務は前日の勤務日のまま未明まで続くため、日付だけでは足りない
      *
      * @param  Collection<int, User>  $users
      * @return array<int, array{userName: string, workDate: string}>
      */
-    private function incompleteSessions(Collection $users): array
+    private function incompleteSessions(Collection $users, string $today): array
     {
         if ($users->isEmpty()) {
             return [];
@@ -164,6 +168,7 @@ class AlertService
         $incomplete = Punch::query()
             ->select('user_id', 'work_date')
             ->whereIn('user_id', $users->pluck('id'))
+            ->whereDate('work_date', '<', $today)
             ->groupBy('user_id', 'work_date')
             ->havingRaw(
                 'SUM(CASE WHEN type = ? THEN 1 ELSE 0 END) > 0'
