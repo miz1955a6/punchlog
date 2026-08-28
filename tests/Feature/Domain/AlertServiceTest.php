@@ -77,6 +77,33 @@ test('未退勤: 全期間の退勤なし勤務が報告され、無効化ユー
         ->and(collect($incomplete)->firstWhere('userName', '佐藤')['workDate'])->toBe('2026-07-15');
 });
 
+test('営業日判定: 祝日が未設定の年は例外になる (誤警報の抑止)', function () {
+    BusinessDays::isBusinessDay('2099-08-25');
+})->throws(InvalidArgumentException::class, 'attendance.holidays.2099');
+
+test('未退勤: 勤務中 (最終打刻が閾値内) のセッションは報告されない', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '勤務中']);
+    // 現在 12:00。9:00 出勤 = 3時間経過で reclock_in_after_hours (8h) 未満
+    punchDay($user, '2026-08-26', '09:00', null);
+
+    $incomplete = alertService()->forViewer($admin)['incomplete'];
+
+    expect(collect($incomplete)->firstWhere('userName', '勤務中'))->toBeNull();
+});
+
+test('未退勤: 最終打刻から閾値を過ぎた当日の勤務は報告される', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '打刻忘れ']);
+    // 現在 12:00。2:00 出勤 = 10時間経過で閾値超え
+    punchDay($user, '2026-08-26', '02:00', null);
+
+    $incomplete = alertService()->forViewer($admin)['incomplete'];
+
+    expect(collect($incomplete)->firstWhere('userName', '打刻忘れ')['workDate'])
+        ->toBe('2026-08-26');
+});
+
 test('残業ウォッチ: 80%で注意・100%で警告、閾値未満は出ない', function () {
     $admin = User::factory()->admin()->create();
 
@@ -150,6 +177,69 @@ test('精算幅なしのアサイン・アサインなしユーザーはウォ�
     $settlement = collect(alertService()->forViewer($admin)['settlement']);
 
     expect($settlement)->toBeEmpty();
+});
+
+test('精算幅ウォッチ: 月内に複数アサインがあれば 1 件ずつ報告される', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '乗り換え']);
+    Assignment::factory()->create([
+        'user_id' => $user->id, 'client_name' => '前社',
+        'starts_on' => '2026-08-01', 'ends_on' => '2026-08-14',
+        'settlement_min_hours' => 60, 'settlement_max_hours' => 80,
+    ]);
+    Assignment::factory()->create([
+        'user_id' => $user->id, 'client_name' => '現社',
+        'starts_on' => '2026-08-17', 'ends_on' => null,
+        'settlement_min_hours' => 60, 'settlement_max_hours' => 80,
+    ]);
+    punchDay($user, '2026-08-03', '09:00', '18:00', [['12:00', '13:00']]);
+    punchDay($user, '2026-08-18', '09:00', '18:00', [['12:00', '13:00']]);
+
+    $settlement = collect(alertService()->forViewer($admin)['settlement']);
+
+    expect($settlement->pluck('clientName')->all())->toBe(['前社', '現社'])
+        ->and($settlement->firstWhere('clientName', '前社')['actualMinutes'])->toBe(480)
+        ->and($settlement->firstWhere('clientName', '現社')['actualMinutes'])->toBe(480);
+});
+
+test('精算幅ウォッチ: 月中開始のアサインはアサイン期間の営業日で按分される', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '月中開始']);
+    Assignment::factory()->create([
+        'user_id' => $user->id, 'client_name' => 'D社',
+        'starts_on' => '2026-08-17', 'ends_on' => null,
+        'settlement_min_hours' => 40, 'settlement_max_hours' => 80,
+    ]);
+
+    $periodDays = array_values(array_filter(
+        BusinessDays::inMonth('2026-08'),
+        fn (string $date) => $date >= '2026-08-17',
+    ));
+    $elapsed = array_values(array_filter($periodDays, fn (string $date) => $date < '2026-08-26'));
+    foreach ($elapsed as $date) {
+        punchDay($user, $date, '09:00', '18:00', [['12:00', '13:00']]);
+    }
+
+    $row = collect(alertService()->forViewer($admin)['settlement'])->firstWhere('clientName', 'D社');
+
+    // 月全体の営業日で割ると見込みが過少になる。分母はアサイン期間で切り出す
+    expect($row['actualMinutes'])->toBe(480 * count($elapsed))
+        ->and($row['projectedMinutes'])->toBe(480 * count($periodDays));
+});
+
+test('精算幅ウォッチ: アサイン開始日当日の勤務が実績に含まれる', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '初日']);
+    Assignment::factory()->create([
+        'user_id' => $user->id, 'client_name' => 'E社',
+        'starts_on' => '2026-08-03', 'ends_on' => null,
+        'settlement_min_hours' => 140, 'settlement_max_hours' => 180,
+    ]);
+    punchDay($user, '2026-08-03', '09:00', '18:00', [['12:00', '13:00']]);
+
+    $row = collect(alertService()->forViewer($admin)['settlement'])->firstWhere('clientName', 'E社');
+
+    expect($row['actualMinutes'])->toBe(480);
 });
 
 test('閲覧境界: 上長は直属の部下のみ、管理者は全員', function () {

@@ -101,6 +101,57 @@ test('アサイン更新: 変更内容と before が監査ログに残る', func
         ->and($log->after['client_name'])->toBe('新社名');
 });
 
+test('アサイン更新: 上限を送らない部分更新でもマージ後の精算幅が検証される', function () {
+    $admin = User::factory()->admin()->create();
+    $assignment = Assignment::factory()->create([
+        'starts_on' => '2026-08-01', 'ends_on' => null,
+        'settlement_min_hours' => 140, 'settlement_max_hours' => 180,
+    ]);
+
+    $this->actingAs($admin)->patch(route('admin.assignments.update', $assignment), [
+        'client_name' => $assignment->client_name,
+        'settlement_min_hours' => 200, // 既存の上限 180 を超える
+    ])->assertSessionHasErrors('assignment');
+
+    expect($assignment->refresh()->settlement_min_hours)->toBe(140);
+});
+
+test('アサイン監査ログ: 日付は Y-m-d で記録される', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+
+    $this->actingAs($admin)->post(route('admin.assignments.store'), [
+        'user_id' => $user->id,
+        'client_name' => 'テック商事',
+        'starts_on' => '2026-08-01',
+        'ends_on' => '2026-12-31',
+    ])->assertSessionHasNoErrors();
+
+    $log = AuditLog::query()->where('action', 'assignment.created')->sole();
+
+    expect($log->after['starts_on'])->toBe('2026-08-01')
+        ->and($log->after['ends_on'])->toBe('2026-12-31');
+});
+
+test('勤務表CSV: アサイン開始日当日の勤務が出力される', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+    $assignment = Assignment::factory()->create([
+        'user_id' => $user->id, 'starts_on' => '2026-08-10', 'ends_on' => '2026-08-12',
+    ]);
+    punchDay($user, '2026-08-10', '09:00', '18:00', [['12:00', '13:00']]); // 開始日当日
+    punchDay($user, '2026-08-12', '09:00', '18:00', [['12:00', '13:00']]); // 終了日当日
+    punchDay($user, '2026-08-13', '09:00', '18:00', [['12:00', '13:00']]); // 期間外
+
+    $content = $this->actingAs($admin)
+        ->get(route('admin.assignments.report', ['assignment' => $assignment, 'month' => '2026-08']))
+        ->getContent();
+
+    expect($content)->toContain('"2026-08-10"')
+        ->and($content)->toContain('"2026-08-12"')
+        ->and($content)->not->toContain('"2026-08-13"');
+});
+
 test('勤務表CSV: アサイン期間内の勤務のみが出力され監査される', function () {
     $admin = User::factory()->admin()->create();
     $user = User::factory()->create();

@@ -6,6 +6,7 @@ use App\Exceptions\InvalidAssignment;
 use App\Models\Assignment;
 use App\Models\AuditLog;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -16,7 +17,9 @@ use InvalidArgumentException;
 class AssignmentService
 {
     /**
-     * @param  array{user_id: int, client_name: string, starts_on: string, ends_on: string|null, settlement_min_hours: int|null, settlement_max_hours: int|null}  $attributes
+     * 任意項目は FormRequest の validated() から欠落しうるため optional キーで受ける。
+     *
+     * @param  array{user_id: int, client_name: string, starts_on: string, ends_on?: string|null, settlement_min_hours?: int|null, settlement_max_hours?: int|null}  $attributes
      */
     public function create(User $admin, array $attributes): Assignment
     {
@@ -34,11 +37,20 @@ class AssignmentService
     }
 
     /**
-     * @param  array{client_name: string, ends_on: string|null, settlement_min_hours: int|null, settlement_max_hours: int|null}  $attributes
+     * @param  array{client_name: string, ends_on?: string|null, settlement_min_hours?: int|null, settlement_max_hours?: int|null}  $attributes
      */
     public function update(User $admin, Assignment $assignment, array $attributes): Assignment
     {
-        $this->ensureSettlementRange($attributes);
+        // 部分更新では送られてこなかった側に既存値が残る。マージ後の値で検証しないと
+        // 「下限だけ引き上げて上限を超える」変更が素通りする。
+        $this->ensureSettlementRange([
+            'settlement_min_hours' => array_key_exists('settlement_min_hours', $attributes)
+                ? $attributes['settlement_min_hours']
+                : $assignment->settlement_min_hours,
+            'settlement_max_hours' => array_key_exists('settlement_max_hours', $attributes)
+                ? $attributes['settlement_max_hours']
+                : $assignment->settlement_max_hours,
+        ]);
 
         return DB::transaction(function () use ($admin, $assignment, $attributes): Assignment {
             $before = $assignment->only(array_keys($attributes));
@@ -82,9 +94,17 @@ class AssignmentService
         try {
             return $operation();
         } catch (InvalidArgumentException $exception) {
-            throw str_contains($exception->getMessage(), 'overlaps')
-                ? InvalidAssignment::overlap()
-                : InvalidAssignment::periodInverted();
+            // Assignment::booted が投げる 2 種だけを画面向けに変換する。
+            // 無関係な InvalidArgumentException まで期間逆転として握り潰さない。
+            if (str_contains($exception->getMessage(), 'overlaps')) {
+                throw InvalidAssignment::overlap();
+            }
+
+            if (str_contains($exception->getMessage(), 'inverted')) {
+                throw InvalidAssignment::periodInverted();
+            }
+
+            throw $exception;
         }
     }
 
@@ -111,11 +131,26 @@ class AssignmentService
             'action' => $action,
             'auditable_type' => 'assignment',
             'auditable_id' => $assignment->id,
-            'before' => $before,
-            'after' => $assignment->only([
+            'before' => $before === null ? null : $this->normalizeDates($before),
+            'after' => $this->normalizeDates($assignment->only([
                 'user_id', 'client_name', 'starts_on', 'ends_on',
                 'settlement_min_hours', 'settlement_max_hours',
-            ]),
+            ])),
         ]);
+    }
+
+    /**
+     * 日付カラムを Y-m-d に正規化する。Carbon のまま JSON 化すると
+     * 時刻とタイムゾーン付きになり、before/after の差分比較がぶれる。
+     *
+     * @param  array<string, mixed>  $values
+     * @return array<string, mixed>
+     */
+    private function normalizeDates(array $values): array
+    {
+        return array_map(
+            fn (mixed $value) => $value instanceof CarbonInterface ? $value->toDateString() : $value,
+            $values,
+        );
     }
 }

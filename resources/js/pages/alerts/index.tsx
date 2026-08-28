@@ -46,10 +46,13 @@ function Section({
     empty,
     children,
     count,
+    alertCount = count,
 }: {
     title: string;
     empty: string;
     count: number;
+    /** バッジに出す要対応件数。既定は表示件数と同じ */
+    alertCount?: number;
     children: React.ReactNode;
 }) {
     return (
@@ -57,9 +60,9 @@ function Section({
             <CardHeader>
                 <CardTitle className="text-base">
                     {title}
-                    {count > 0 && (
+                    {alertCount > 0 && (
                         <Badge variant="destructive" className="ml-2">
-                            {count}
+                            {alertCount}
                         </Badge>
                     )}
                 </CardTitle>
@@ -163,6 +166,9 @@ export default function Alerts({
                     title="精算幅ウォッチ(当月見込み)"
                     empty="精算幅つきのアサインはありません"
                     count={settlement.length}
+                    alertCount={
+                        settlement.filter((row) => row.status !== 'ok').length
+                    }
                 >
                     <ul className="flex flex-col gap-2 text-sm">
                         {settlement.map((row, index) => (

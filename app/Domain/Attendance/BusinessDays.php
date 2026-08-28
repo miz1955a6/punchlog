@@ -18,7 +18,11 @@ final class BusinessDays
             return false;
         }
 
-        $holidays = (array) config('attendance.holidays.'.$day->year, []);
+        $holidays = config('attendance.holidays.'.$day->year);
+        if (! is_array($holidays)) {
+            // 黙って「祝日なし」にすると翌年1月から誤警報が出る (要年次更新)
+            throw new \InvalidArgumentException("attendance.holidays.{$day->year} is not configured.");
+        }
         $companyHolidays = (array) config('attendance.company_holidays', []);
 
         return ! in_array($date, $holidays, true)

@@ -73,14 +73,29 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
     const [editing, setEditing] = useState<AssignmentRow | null>(null);
     const [form, setForm] = useState<FormState>(emptyForm(currentMonth));
     const [processing, setProcessing] = useState(false);
+    // ダイアログ内で出すエラー。ページの errors は次のリクエストまで残るため、
+    // 開き直したときに前回の失敗が再表示されないよう自前で持つ。
+    const [formError, setFormError] = useState<string | null>(null);
 
     const patch = (changes: Partial<FormState>) =>
         setForm((prev) => ({ ...prev, ...changes }));
 
-    const errorMessage = errors.assignment ?? Object.values(errors)[0];
+    const showError = (received: Record<string, string>) =>
+        setFormError(
+            received.assignment ??
+                Object.values(received)[0] ??
+                '保存できませんでした。',
+        );
+
+    const closeDialog = () => {
+        setCreating(false);
+        setEditing(null);
+        setFormError(null);
+    };
 
     const submitCreate = () => {
         setProcessing(true);
+        setFormError(null);
         router.post(
             assignmentsStore().url,
             {
@@ -97,8 +112,10 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                 preserveScroll: true,
                 onSuccess: () => {
                     setCreating(false);
+                    setFormError(null);
                     setForm(emptyForm(currentMonth));
                 },
+                onError: showError,
                 onFinish: () => setProcessing(false),
             },
         );
@@ -110,6 +127,7 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
         }
 
         setProcessing(true);
+        setFormError(null);
         router.patch(
             assignmentsUpdate({ assignment: editing.id }).url,
             {
@@ -122,13 +140,18 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
             },
             {
                 preserveScroll: true,
-                onSuccess: () => setEditing(null),
+                onSuccess: () => {
+                    setEditing(null);
+                    setFormError(null);
+                },
+                onError: showError,
                 onFinish: () => setProcessing(false),
             },
         );
     };
 
     const startEditing = (assignment: AssignmentRow) => {
+        setFormError(null);
         setForm({
             userId: '',
             clientName: assignment.clientName,
@@ -149,6 +172,7 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                     <Button
                         onClick={() => {
                             setForm(emptyForm(currentMonth));
+                            setFormError(null);
                             setCreating(true);
                         }}
                     >
@@ -156,9 +180,9 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                     </Button>
                 </div>
 
-                {errorMessage && (
+                {errors.month && (
                     <Alert variant="destructive">
-                        <AlertDescription>{errorMessage}</AlertDescription>
+                        <AlertDescription>{errors.month}</AlertDescription>
                     </Alert>
                 )}
 
@@ -262,8 +286,7 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                 open={creating || editing !== null}
                 onOpenChange={(open) => {
                     if (!open) {
-                        setCreating(false);
-                        setEditing(null);
+                        closeDialog();
                     }
                 }}
             >
@@ -274,6 +297,11 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                         </DialogTitle>
                     </DialogHeader>
                     <div className="flex flex-col gap-3">
+                        {formError && (
+                            <Alert variant="destructive">
+                                <AlertDescription>{formError}</AlertDescription>
+                            </Alert>
+                        )}
                         {creating && (
                             <div className="flex flex-col gap-2">
                                 <Label>社員</Label>
@@ -366,13 +394,7 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                         </div>
                     </div>
                     <DialogFooter>
-                        <Button
-                            variant="secondary"
-                            onClick={() => {
-                                setCreating(false);
-                                setEditing(null);
-                            }}
-                        >
+                        <Button variant="secondary" onClick={closeDialog}>
                             キャンセル
                         </Button>
                         <Button
