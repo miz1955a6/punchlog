@@ -2,24 +2,20 @@
 
 namespace Database\Seeders;
 
-use App\Models\User;
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
-
-    /**
-     * Seed the application's database.
-     */
     public function run(): void
     {
-        // User::factory(10)->create();
+        // DemoSeeder は固定パスワードの社員を作る。デプロイ時の `db:seed` や
+        // `migrate --seed` で本番にデモ管理者が生えないよう環境で止める。
+        if (! app()->environment('local', 'testing')) {
+            $this->command->warn('デモデータは local / testing でのみ投入します。');
 
-        User::factory()->create([
-            'name' => 'Test User',
-            'email' => 'test@example.com',
-        ]);
+            return;
+        }
+
+        $this->call(DemoSeeder::class);
     }
 }

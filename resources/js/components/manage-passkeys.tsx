@@ -47,8 +47,8 @@ export default function ManagePasskeys(props: Props) {
         <div className="space-y-6">
             <Heading
                 variant="small"
-                title="Passkeys"
-                description="Manage your passkeys for passwordless sign-in"
+                title="パスキー"
+                description="パスワードを使わないログイン用のパスキーを管理します"
             />
 
             <div className="overflow-hidden rounded-lg border border-border">

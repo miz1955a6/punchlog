@@ -132,16 +132,38 @@ test('未退勤: 勤務中 (最終打刻が閾値内) のセッションは報�
     expect(collect($incomplete)->firstWhere('userName', '勤務中'))->toBeNull();
 });
 
-test('未退勤: 最終打刻から閾値を過ぎた当日の勤務は報告される', function () {
+test('未退勤: 今日の勤務日は閾値を過ぎていても報告されない', function () {
     $admin = User::factory()->admin()->create();
-    $user = User::factory()->create(['name' => '打刻忘れ']);
-    // 現在 12:00。2:00 出勤 = 10時間経過で閾値超え
+    $user = User::factory()->create(['name' => '長時間勤務']);
+    // 現在 12:00。2:00 出勤 = 10時間経過だが、当日はまだ開いていて当然
     punchDay($user, '2026-08-26', '02:00', null);
 
     $incomplete = alertService()->forViewer($admin)['incomplete'];
 
+    expect(collect($incomplete)->firstWhere('userName', '長時間勤務'))->toBeNull();
+});
+
+test('未退勤: 日跨ぎで未明まで勤務中なら前日分も報告されない', function () {
+    Carbon::setTestNow(jst('2026-08-26 02:30'));
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '夜勤']);
+    // 8/25 の勤務日で、最終打刻は 8/26 1:00 (1時間半前)
+    punchDay($user, '2026-08-25', '17:00', null, [['00:30', '01:00']]);
+
+    $incomplete = alertService()->forViewer($admin)['incomplete'];
+
+    expect(collect($incomplete)->firstWhere('userName', '夜勤'))->toBeNull();
+});
+
+test('未退勤: 前日の勤務で閾値を過ぎたものは報告される', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '打刻忘れ']);
+    punchDay($user, '2026-08-25', '09:00', null);
+
+    $incomplete = alertService()->forViewer($admin)['incomplete'];
+
     expect(collect($incomplete)->firstWhere('userName', '打刻忘れ')['workDate'])
-        ->toBe('2026-08-26');
+        ->toBe('2026-08-25');
 });
 
 test('残業ウォッチ: 80%で注意・100%で警告、閾値未満は出ない', function () {

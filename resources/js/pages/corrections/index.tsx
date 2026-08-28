@@ -75,8 +75,17 @@ export default function Corrections({ requests }: CorrectionsProps) {
                                             {request.reason}
                                         </p>
                                         {request.reviewComment && (
-                                            <p className="text-sm text-red-600 dark:text-red-400">
-                                                差戻し理由:{' '}
+                                            <p
+                                                className={
+                                                    request.status ===
+                                                    'rejected'
+                                                        ? 'text-sm text-red-600 dark:text-red-400'
+                                                        : 'text-sm text-muted-foreground'
+                                                }
+                                            >
+                                                {request.status === 'rejected'
+                                                    ? '差戻し理由: '
+                                                    : '承認コメント: '}
                                                 {request.reviewComment}
                                             </p>
                                         )}
