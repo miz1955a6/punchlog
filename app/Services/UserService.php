@@ -10,6 +10,7 @@ use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
 use App\Models\Punch;
 use App\Models\User;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -199,15 +200,23 @@ class UserService
      */
     public function deactivationBlockers(): array
     {
-        $pending = CorrectionRequest::query()
-            ->where('status', CorrectionRequestStatus::Pending)
-            ->groupBy('user_id')
-            ->pluck(DB::raw('count(*)'), 'user_id');
+        // count(*) は必ず別名を付ける。別名なしだと結果列の名前が方言で変わり
+        // (SQLite は "count(*)"、PostgreSQL は "count")、pluck が値を拾えない
+        $pending = $this->countByUser(
+            CorrectionRequest::query()
+                ->where('status', CorrectionRequestStatus::Pending)
+                ->selectRaw('user_id, count(*) as aggregate')
+                ->groupBy('user_id')
+                ->toBase()
+        );
 
-        $subordinates = User::query()
-            ->whereNotNull('manager_id')
-            ->groupBy('manager_id')
-            ->pluck(DB::raw('count(*)'), 'manager_id');
+        $subordinates = $this->countByUser(
+            User::query()
+                ->whereNotNull('manager_id')
+                ->selectRaw('manager_id as user_id, count(*) as aggregate')
+                ->groupBy('manager_id')
+                ->toBase()
+        );
 
         $incompleteDays = Punch::query()
             ->select('user_id', 'work_date')
@@ -217,20 +226,40 @@ class UserService
                 [PunchType::ClockIn->value, PunchType::ClockOut->value],
             );
 
-        $incomplete = DB::query()
-            ->fromSub($incompleteDays->toBase(), 'incomplete_days')
-            ->groupBy('user_id')
-            ->pluck(DB::raw('count(*)'), 'user_id');
+        $incomplete = $this->countByUser(
+            DB::query()
+                ->fromSub($incompleteDays->toBase(), 'incomplete_days')
+                ->selectRaw('user_id, count(*) as aggregate')
+                ->groupBy('user_id')
+        );
 
         $userIds = User::query()->pluck('id');
 
         return $userIds
             ->mapWithKeys(fn (int $id) => [$id => [
-                'pendingCorrections' => (int) $pending->get($id, 0),
-                'incompleteSessions' => (int) $incomplete->get($id, 0),
-                'subordinates' => (int) $subordinates->get($id, 0),
+                'pendingCorrections' => $pending[$id] ?? 0,
+                'incompleteSessions' => $incomplete[$id] ?? 0,
+                'subordinates' => $subordinates[$id] ?? 0,
             ]])
             ->all();
+    }
+
+    /**
+     * user_id => 件数 の配列にする。ドライバによって bigint が文字列で
+     * 返るため、キーも値も明示的に int にする。
+     *
+     * @param  Builder  $query
+     * @return array<int, int>
+     */
+    private function countByUser($query): array
+    {
+        $counts = [];
+
+        foreach ($query->get() as $row) {
+            $counts[(int) $row->user_id] = (int) $row->aggregate;
+        }
+
+        return $counts;
     }
 
     /**
