@@ -4,12 +4,47 @@
 
 > このドキュメントは手順書であり、実際のデプロイ(ホスティングの契約・ドメイン・シークレット登録)は未実施。
 
+## Docker
+
+本番と同じ構成(PostgreSQL + nginx/php-fpm)を [`Dockerfile`](../Dockerfile) と [`compose.yaml`](../compose.yaml) で定義している。
+
+```bash
+php artisan key:generate      # .env に APP_KEY がなければ先に生成する
+docker compose up -d          # pgsql + app が起動する
+docker compose exec app php artisan migrate --force
+open http://localhost:8000
+```
+
+> マイグレーション前はセッション・キャッシュのテーブルがないため、コンテナが healthy でも全ルートが 500 になる。マイグレーションは起動時に自動実行しない(複数インスタンスが同時に起動すると競合するため)。
+
+- イメージは `serversideup/php:8.5-fpm-nginx`(非 root の www-data で動作、コンテナ側は 8080 番)
+- アプリのファイルは root 所有・実行ユーザーからは読み取り専用。書き込みが必要な `storage/` と `bootstrap/cache/` だけ www-data 所有にする
+- ベースイメージはダイジェストで固定している。更新するときは `docker buildx imagetools inspect <image>:<tag>` で新しいダイジェストを取得して差し替える
+- 起動時に `artisan optimize`(設定・ルート・ビュー・イベントのキャッシュ)が走る。マイグレーションだけは自動実行しない
+- ビルドは 2 ステージ。Wayfinder の Vite プラグインがビルド中に `php artisan` を呼ぶため、**PHP と Node を同じステージ**に置いている
+- 画面タイトルの接尾辞はビルド時に資産へ焼き込まれる。`VITE_APP_NAME` を build-arg で渡さないと "Laravel" になる(Dockerfile で既定値を指定済み)
+
+### ローカルで PostgreSQL 相手にテストする
+
+SQLite では部分一意インデックス以外の DB 制約を検証できず、SQL の方言差も出ない。CI を待たずに手元で確認できる。
+
+```bash
+docker compose up -d pgsql    # app は不要
+DB_CONNECTION=pgsql DB_HOST=127.0.0.1 DB_PORT=5432 \
+  DB_DATABASE=punchlog_test DB_USERNAME=punchlog DB_PASSWORD=password \
+  php artisan test
+```
+
+`punchlog_test` は pgsql の初回起動時に自動で作られる([docker/postgres/create-test-database.sh](../docker/postgres/create-test-database.sh))。開発用の `punchlog` とは別なので、テストの `RefreshDatabase` でデモデータが消えない。
+
+> 初期化スクリプトは**ボリュームの初回作成時にしか走らない**。この定義を入れる前から pgsql を起動していた場合は `docker compose down -v` でボリュームごと作り直す(`database "punchlog_test" does not exist` が出たらこれ)。
+
 ## 要件
 
 | 項目 | 要件 | 備考 |
 |------|------|------|
 | PHP | 8.5 以上 | 拡張: `pdo_pgsql`, `mbstring`, `intl`, `bcmath` |
-| Node | 22 以上 | ビルド時のみ。実行時には不要 |
+| Node | 24 | ビルド時のみ。実行時には不要。CI・Dockerfile と揃える(npm のメジャー差でロックファイルが揺れるため) |
 | DB | PostgreSQL 16 以上 | `btree_gist` 拡張が必要(後述) |
 | Web | HTTPS 必須 | パスキー(WebAuthn)は Secure Context でのみ動作する |
 
@@ -94,16 +129,17 @@ APP_ENV=local php artisan db:seed --force   # DatabaseSeeder は local / testing
 
 ### Fly.io
 
-- `fly launch` が Laravel を検出して Dockerfile と `fly.toml` を生成する。リージョンは `nrt`(東京)を選ぶ
+- リポジトリの `Dockerfile` をそのまま使える。`fly launch --no-deploy` で `fly.toml` だけ生成し、リージョンは `nrt`(東京)を選ぶ
+- 内部ポートは **8080**(イメージが非 root で動くため)。`fly.toml` の `internal_port` を 8080 にする
 - `fly postgres create` で DB を作り、`fly postgres attach` でアプリに接続する(`DATABASE_URL` が入る。本アプリは `DB_*` を使うため、`fly secrets set` で個別に設定するか `DB_URL` を使う)
 - リリースコマンド(`[deploy] release_command`)に `php artisan migrate --force` を設定する
 - `btree_gist` は Fly Postgres の `postgres` ユーザーで作成できる
 
 ### Render
 
-- `render.yaml` に Web Service(Docker)+ PostgreSQL を宣言する
+- `render.yaml` に Web Service(Docker)+ PostgreSQL を宣言する。Docker ランタイムならリポジトリの `Dockerfile` がそのまま使え、ポートは 8080
 - 無料の PostgreSQL インスタンスは**90日で期限切れ**になる。ポートフォリオの常設公開には有料プランか別サービスを検討する
-- ビルドコマンドで `composer install --no-dev && npm ci && npm run build`、スタートコマンドの前に `php artisan migrate --force`
+- リリース時に `php artisan migrate --force` を流す(Pre-Deploy Command)
 
 ### Laravel Cloud
 

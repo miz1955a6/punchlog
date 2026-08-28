@@ -1,0 +1,69 @@
+# ローカルで本番と同じ構成 (PostgreSQL + nginx/php-fpm イメージ) を動かすための定義。
+#
+# - pgsql だけを起動すれば、ホストの PHP から PostgreSQL 相手にテストを流せる。
+#   SQLite では検証できない DB 制約と SQL の方言差をローカルで確認できる
+# - app まで起動すれば、本番と同じ Dockerfile で作ったイメージを確認できる
+#
+# 使い方は docs/deployment.md を参照。
+
+name: punchlog
+
+services:
+    pgsql:
+        # タグは上書きされうるのでダイジェストで固定する
+        image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
+        environment:
+            # compose はプロジェクト直下の .env (= Laravel の .env) を読む。
+            # DB_DATABASE 等を変数展開すると開発者の設定 (sqlite のパスなど) を
+            # 拾ってしまうため、ローカル専用のこの値は固定にする
+            POSTGRES_DB: punchlog
+            POSTGRES_USER: punchlog
+            POSTGRES_PASSWORD: password
+        ports:
+            # 127.0.0.1 に限定する。既定の認証情報のまま LAN に晒さない
+            - '127.0.0.1:${FORWARD_DB_PORT:-5432}:5432'
+        volumes:
+            # postgres:18 以降はデータディレクトリの親をマウントする
+            # (/var/lib/postgresql/data を直接マウントすると pg_upgrade できない)
+            - pgsql:/var/lib/postgresql
+            # 初回起動時にテスト用 DB (punchlog_test) を作る
+            - ./docker/postgres/create-test-database.sh:/docker-entrypoint-initdb.d/10-create-test-database.sh:ro
+        healthcheck:
+            # アサイン期間の EXCLUDE 制約に必要な btree_gist は、
+            # このイメージに同梱されている (マイグレーションが CREATE EXTENSION する)
+            test: ['CMD-SHELL', 'pg_isready -U punchlog -d punchlog']
+            interval: 5s
+            timeout: 5s
+            retries: 12
+
+    app:
+        build:
+            context: .
+        depends_on:
+            pgsql:
+                condition: service_healthy
+        environment:
+            APP_NAME: PunchLog
+            # 本番と同じ挙動にする。local のままだと強いパスワードポリシーと
+            # 破壊的コマンドの禁止 (AppServiceProvider) が効かず、
+            # ここで通った操作が本番で弾かれる
+            APP_ENV: production
+            # .env の APP_KEY を読む。未生成なら `php artisan key:generate` を先に実行する
+            APP_KEY: ${APP_KEY:?APP_KEY is required. Run "php artisan key:generate" or set it in .env}
+            APP_DEBUG: 'false'
+            APP_URL: http://localhost:${APP_PORT:-8000}
+            DB_CONNECTION: pgsql
+            DB_HOST: pgsql
+            DB_PORT: 5432
+            DB_DATABASE: punchlog
+            DB_USERNAME: punchlog
+            DB_PASSWORD: password
+            SESSION_DRIVER: database
+            CACHE_STORE: database
+            QUEUE_CONNECTION: database
+        ports:
+            # イメージは非 root で動くため、コンテナ側は 8080
+            - '127.0.0.1:${APP_PORT:-8000}:8080'
+
+volumes:
+    pgsql:
