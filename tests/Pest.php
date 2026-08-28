@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\PunchService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)
@@ -47,5 +48,23 @@ function punchDay(User $user, string $date, string $in, ?string $out, array $bre
     }
     if ($out !== null) {
         $make(PunchType::ClockOut, $out);
+    }
+}
+
+/**
+ * クエリ本数を数える。例外時もログを必ず止める (止めないと後続のテストに漏れる)。
+ */
+function countQueries(callable $operation): int
+{
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+
+    try {
+        $operation();
+
+        return count(DB::getQueryLog());
+    } finally {
+        DB::disableQueryLog();
+        DB::flushQueryLog();
     }
 }

@@ -43,12 +43,9 @@ class AlertService
         $all = $this->scopedUsers($viewer);
         $active = $all->filter(fn (User $user) => $user->isActive())->values();
 
-        // 月次集計はユーザーあたり 1 回だけ回す。残業ウォッチと精算幅ウォッチで
-        // 別々に呼ぶと人数分の集計が二重に走る。
-        $monthly = [];
-        $attendance = function (User $user) use (&$monthly, $month): MonthlyAttendance {
-            return $monthly[$user->id] ??= $this->calculator->forMonth($user, $month);
-        };
+        // 打刻の取得を1クエリにまとめる。ユーザーごとに forMonth を呼ぶと
+        // 社員数に比例してクエリが増える (非機能要件「N+1 を作らない」)
+        $monthly = $this->calculator->forUsers($active, $month);
 
         $missing = [];
         $settlement = [];
@@ -56,7 +53,7 @@ class AlertService
 
         try {
             $missing = $this->missingPunches($active, $month, $today);
-            $settlement = $this->settlementWatch($active, $month, $today, $attendance);
+            $settlement = $this->settlementWatch($active, $month, $today, $monthly);
         } catch (MissingHolidayCalendar $exception) {
             // 営業日が確定できない年。ページ全体を 500 にせず該当セクションだけ止める
             $calendarError = "{$exception->year}年の祝日が未登録のため、打刻漏れと精算幅の集計を停止しています。";
@@ -65,7 +62,7 @@ class AlertService
         return [
             'missing' => $missing,
             'incomplete' => $this->incompleteSessions($all, $today),
-            'overtime' => $this->overtimeWatch($active, $attendance),
+            'overtime' => $this->overtimeWatch($active, $monthly),
             'settlement' => $settlement,
             'calendarError' => $calendarError,
         ];
@@ -197,10 +194,10 @@ class AlertService
      * 残業上限接近: 当月の法定外 (丸め前の実時間) が閾値以上のユーザー。
      *
      * @param  Collection<int, User>  $users
-     * @param  callable(User): MonthlyAttendance  $attendance
+     * @param  array<int, MonthlyAttendance>  $monthly
      * @return array<int, array{userId: int, userName: string, overtimeMinutes: int, limitMinutes: int, level: string}>
      */
-    private function overtimeWatch(Collection $users, callable $attendance): array
+    private function overtimeWatch(Collection $users, array $monthly): array
     {
         $limit = (int) config('attendance.overtime_limit.monthly_minutes');
         $caution = (float) config('attendance.overtime_limit.caution_ratio');
@@ -208,7 +205,7 @@ class AlertService
 
         $rows = [];
         foreach ($users as $user) {
-            $overtime = $attendance($user)->overtimeMinutes;
+            $overtime = $monthly[$user->id]->overtimeMinutes;
             $ratio = $limit > 0 ? $overtime / $limit : 0;
 
             if ($ratio >= $caution) {
@@ -241,10 +238,10 @@ class AlertService
      * 月中開始のアサインが常に「下限割れ見込み」になる。
      *
      * @param  Collection<int, User>  $users
-     * @param  callable(User): MonthlyAttendance  $attendance
+     * @param  array<int, MonthlyAttendance>  $monthly
      * @return array<int, array{userId: int, userName: string, clientName: string, actualMinutes: int, projectedMinutes: int|null, minMinutes: int|null, maxMinutes: int|null, status: string}>
      */
-    private function settlementWatch(Collection $users, string $month, string $today, callable $attendance): array
+    private function settlementWatch(Collection $users, string $month, string $today, array $monthly): array
     {
         $businessDays = BusinessDays::inMonth($month);
         $monthDayCount = count($businessDays);
@@ -260,7 +257,7 @@ class AlertService
                 continue;
             }
 
-            $days = $attendance($user)->days;
+            $days = $monthly[$user->id]->days;
 
             foreach ($assignments as $assignment) {
                 $periodDays = array_filter(

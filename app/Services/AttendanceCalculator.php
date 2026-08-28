@@ -60,8 +60,30 @@ class AttendanceCalculator
 
     public function forMonth(User $user, string $yearMonth): MonthlyAttendance
     {
+        return $this->forUsers(collect([$user]), $yearMonth)[$user->id];
+    }
+
+    /**
+     * 複数ユーザーの月次集計をまとめて行う。
+     *
+     * 打刻の取得を1クエリにまとめるためにある。ユーザーごとに forMonth を
+     * 呼ぶと人数分のクエリが出る (非機能要件「N+1 を作らない」)。
+     *
+     * 戻り値は渡した $users の user_id だけをキーに持つ。別の集合で引くと
+     * 未定義キーになるため、呼び出し側は渡したものと同じ集合を回すこと。
+     * 人数が多い場合は呼び出し側でチャンクする (打刻を一度に載せないため)。
+     *
+     * @param  Collection<int, User>  $users
+     * @return array<int, MonthlyAttendance> user_id をキーとする
+     */
+    public function forUsers(Collection $users, string $yearMonth): array
+    {
         if (preg_match('/^\d{4}-\d{2}$/', $yearMonth) !== 1) {
             throw new InvalidArgumentException("Year month must be in Y-m format, got \"{$yearMonth}\".");
+        }
+
+        if ($users->isEmpty()) {
+            return [];
         }
 
         $monthStart = CarbonImmutable::parse("{$yearMonth}-01", $this->timezone);
@@ -69,8 +91,8 @@ class AttendanceCalculator
         // 週40h判定のため、対象月の初日を含む週の週初まで遡って取得する
         $rangeStart = $this->weekStart($monthStart);
 
-        $punchesByDate = Punch::query()
-            ->where('user_id', $user->id)
+        $punchesByUser = Punch::query()
+            ->whereIn('user_id', $users->pluck('id'))
             // whereDate で日付として比較する (SQLite は date 列を日時文字列で
             // 保存するため、文字列 between だと境界日が落ちる)
             ->whereDate('work_date', '>=', $rangeStart->toDateString())
@@ -78,7 +100,27 @@ class AttendanceCalculator
             ->orderBy('punched_at')
             ->orderBy('id')
             ->get()
-            ->groupBy(fn (Punch $punch) => $punch->work_date->toDateString());
+            ->groupBy('user_id');
+
+        $summaries = [];
+        foreach ($users as $user) {
+            $summaries[$user->id] = $this->summarize(
+                $punchesByUser->get($user->id, collect()),
+                $yearMonth,
+            );
+        }
+
+        return $summaries;
+    }
+
+    /**
+     * 1ユーザー分の打刻列から月次集計を組み立てる。
+     *
+     * @param  Collection<int, Punch>  $punches  対象期間の有効打刻 (時刻昇順)
+     */
+    private function summarize(Collection $punches, string $yearMonth): MonthlyAttendance
+    {
+        $punchesByDate = $punches->groupBy(fn (Punch $punch) => $punch->work_date->toDateString());
 
         /** @var array<string, DailyWork> $days */
         $days = [];
