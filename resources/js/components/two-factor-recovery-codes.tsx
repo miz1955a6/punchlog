@@ -57,11 +57,11 @@ export default function TwoFactorRecoveryCodes({
             <CardHeader>
                 <CardTitle className="flex gap-3">
                     <LockKeyhole className="size-4" aria-hidden="true" />
-                    2FA recovery codes
+                    リカバリコード
                 </CardTitle>
                 <CardDescription>
-                    Recovery codes let you regain access if you lose your 2FA
-                    device. Store them in a secure password manager.
+                    認証アプリを使えなくなったときに、リカバリコードでログインできます。
+                    パスワードマネージャーなど安全な場所に保管してください。
                 </CardDescription>
             </CardHeader>
             <CardContent>
@@ -76,7 +76,7 @@ export default function TwoFactorRecoveryCodes({
                             className="size-4"
                             aria-hidden="true"
                         />
-                        {codesAreVisible ? 'Hide' : 'View'} recovery codes
+                        リカバリコードを{codesAreVisible ? '隠す' : '表示'}
                     </Button>
 
                     {canRegenerateCodes && (
@@ -112,7 +112,7 @@ export default function TwoFactorRecoveryCodes({
                                     ref={codesSectionRef}
                                     className="grid gap-1 rounded-lg bg-muted p-4 font-mono text-sm"
                                     role="list"
-                                    aria-label="Recovery codes"
+                                    aria-label="リカバリコード"
                                 >
                                     {recoveryCodesList.length ? (
                                         recoveryCodesList.map((code, index) => (
@@ -127,7 +127,7 @@ export default function TwoFactorRecoveryCodes({
                                     ) : (
                                         <div
                                             className="space-y-2"
-                                            aria-label="Loading recovery codes"
+                                            aria-label="リカバリコードを読み込み中"
                                         >
                                             {Array.from(
                                                 { length: 8 },
@@ -145,13 +145,12 @@ export default function TwoFactorRecoveryCodes({
 
                                 <div className="text-xs text-muted-foreground select-none">
                                     <p id="regenerate-warning">
-                                        Each recovery code can be used once to
-                                        access your account and will be removed
-                                        after use. If you need more, click{' '}
+                                        リカバリコードは1つにつき1回だけ使用でき、使用後は無効になります。
+                                        足りなくなった場合は上の{' '}
                                         <span className="font-bold">
-                                            Regenerate codes
+                                            コードを再生成
                                         </span>{' '}
-                                        above.
+                                        から作り直してください。
                                     </p>
                                 </div>
                             </>

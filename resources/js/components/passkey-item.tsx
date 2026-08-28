@@ -68,7 +68,7 @@ export default function PasskeyItem({ passkey, onDelete }: Props) {
                     </Button>
                 </DialogTrigger>
                 <DialogContent>
-                    <DialogTitle>Remove passkey</DialogTitle>
+                    <DialogTitle>パスキーを削除</DialogTitle>
                     <DialogDescription>
                         Are you sure you want to remove the "{passkey.name}"
                         passkey? You will no longer be able to use it to sign
@@ -83,7 +83,7 @@ export default function PasskeyItem({ passkey, onDelete }: Props) {
                             onClick={handleDelete}
                             disabled={isDeleting}
                         >
-                            {isDeleting ? 'Removing...' : 'Remove passkey'}
+                            {isDeleting ? '削除中...' : 'パスキーを削除'}
                         </Button>
                     </DialogFooter>
                 </DialogContent>
