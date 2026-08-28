@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Enums\Role;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
+use App\Models\User;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -51,6 +53,12 @@ class ProfileController extends Controller
     public function destroy(ProfileDeleteRequest $request): RedirectResponse
     {
         $user = $this->authenticatedUser($request);
+
+        // 管理者が0人になるとユーザー管理画面に誰も入れず、DB を直接触るまで
+        // 復旧できない (ADR-0009 の「管理者は最低1人」を自己削除でも守る)
+        if ($user->isAdmin() && ! User::query()->active()->where('role', Role::Admin)->whereKeyNot($user->id)->exists()) {
+            return back()->withErrors(['profile' => __('user.last_admin')]);
+        }
 
         Auth::logout();
 

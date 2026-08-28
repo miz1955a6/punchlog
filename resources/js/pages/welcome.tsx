@@ -255,7 +255,7 @@ export default function Welcome() {
                             ))}
                         </div>
                         <p className="mt-4 text-xs text-muted-foreground">
-                            公開デモのため、データは誰でも変更できます。実運用を想定した社員アカウントの発行(管理者によるユーザー管理)は未実装です。
+                            公開デモのため、データは誰でも変更できます。自己登録は開放しておらず、アカウントは管理者がユーザー管理画面から発行します。
                         </p>
                     </Section>
 
