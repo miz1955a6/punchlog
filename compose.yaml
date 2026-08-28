@@ -10,13 +10,18 @@ name: punchlog
 
 services:
     pgsql:
-        image: postgres:18-alpine
+        # タグは上書きされうるのでダイジェストで固定する
+        image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
         environment:
-            POSTGRES_DB: ${DB_DATABASE:-punchlog}
-            POSTGRES_USER: ${DB_USERNAME:-punchlog}
-            POSTGRES_PASSWORD: ${DB_PASSWORD:-password}
+            # compose はプロジェクト直下の .env (= Laravel の .env) を読む。
+            # DB_DATABASE 等を変数展開すると開発者の設定 (sqlite のパスなど) を
+            # 拾ってしまうため、ローカル専用のこの値は固定にする
+            POSTGRES_DB: punchlog
+            POSTGRES_USER: punchlog
+            POSTGRES_PASSWORD: password
         ports:
-            - '${FORWARD_DB_PORT:-5432}:5432'
+            # 127.0.0.1 に限定する。既定の認証情報のまま LAN に晒さない
+            - '127.0.0.1:${FORWARD_DB_PORT:-5432}:5432'
         volumes:
             # postgres:18 以降はデータディレクトリの親をマウントする
             # (/var/lib/postgresql/data を直接マウントすると pg_upgrade できない)
@@ -26,7 +31,7 @@ services:
         healthcheck:
             # アサイン期間の EXCLUDE 制約に必要な btree_gist は、
             # このイメージに同梱されている (マイグレーションが CREATE EXTENSION する)
-            test: ['CMD-SHELL', 'pg_isready -U ${DB_USERNAME:-punchlog} -d ${DB_DATABASE:-punchlog}']
+            test: ['CMD-SHELL', 'pg_isready -U punchlog -d punchlog']
             interval: 5s
             timeout: 5s
             retries: 12
@@ -39,7 +44,10 @@ services:
                 condition: service_healthy
         environment:
             APP_NAME: PunchLog
-            APP_ENV: local
+            # 本番と同じ挙動にする。local のままだと強いパスワードポリシーと
+            # 破壊的コマンドの禁止 (AppServiceProvider) が効かず、
+            # ここで通った操作が本番で弾かれる
+            APP_ENV: production
             # .env の APP_KEY を読む。未生成なら `php artisan key:generate` を先に実行する
             APP_KEY: ${APP_KEY:?APP_KEY is required. Run "php artisan key:generate" or set it in .env}
             APP_DEBUG: 'false'
@@ -47,15 +55,15 @@ services:
             DB_CONNECTION: pgsql
             DB_HOST: pgsql
             DB_PORT: 5432
-            DB_DATABASE: ${DB_DATABASE:-punchlog}
-            DB_USERNAME: ${DB_USERNAME:-punchlog}
-            DB_PASSWORD: ${DB_PASSWORD:-password}
+            DB_DATABASE: punchlog
+            DB_USERNAME: punchlog
+            DB_PASSWORD: password
             SESSION_DRIVER: database
             CACHE_STORE: database
             QUEUE_CONNECTION: database
         ports:
             # イメージは非 root で動くため、コンテナ側は 8080
-            - '${APP_PORT:-8000}:8080'
+            - '127.0.0.1:${APP_PORT:-8000}:8080'
 
 volumes:
     pgsql:

@@ -128,8 +128,10 @@ Docker で本番と同じ構成(PostgreSQL + nginx/php-fpm)を動かす場合:
 php artisan key:generate               # .env に APP_KEY がなければ先に生成
 docker compose up -d
 docker compose exec app php artisan migrate --force
-docker compose exec app php artisan db:seed --force   # デモデータ(任意)
+docker compose exec -e APP_ENV=local app php artisan db:seed --force   # デモデータ(任意)
 ```
+
+コンテナは本番と同じ `APP_ENV=production` で動くため、デモデータの投入だけ `APP_ENV=local` を渡す(本番でデモアカウントが生えないようにシーダー側で止めている)。マイグレーション前は全ルートが 500 になる。
 
 `docker compose up -d pgsql` だけ起動すれば、ホストの PHP から PostgreSQL 相手にテストを流せる(詳細は[デプロイ手順](docs/deployment.md))。SQLite では検証できない DB 制約と SQL の方言差を、CI を待たずに確認できる。
 

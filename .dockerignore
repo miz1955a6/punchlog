@@ -11,15 +11,28 @@ vendor
 public/build
 public/hot
 public/storage
+
+# 開発ツールの生成物。Inertia devtools のキャプチャには実データのページ props が
+# 含まれるため、イメージに焼き込まない
+storage/inertia-devtools
 storage/framework/cache/data/*
 storage/framework/sessions/*
 storage/framework/views/*
 storage/logs/*
+bootstrap/cache/*
 database/database.sqlite
 .phpunit.cache
 .phpunit.result.cache
+
+# テスト・ドキュメント・AI 向けの設定は実行時に不要
 tests
 docs
+.claude
+.agents
+.cursor
+.junie
+CLAUDE.md
+AGENTS.md
 compose.yaml
 Dockerfile
 .dockerignore
