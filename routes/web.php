@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\Admin\AssignmentController;
 use App\Http\Controllers\Admin\ClosingController;
+use App\Http\Controllers\Attendance\AlertController;
 use App\Http\Controllers\Attendance\ApprovalController;
 use App\Http\Controllers\Attendance\AttendanceController;
 use App\Http\Controllers\Attendance\CorrectionRequestController;
@@ -19,6 +21,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('corrections/create', [CorrectionRequestController::class, 'create'])->name('corrections.create');
     Route::post('corrections', [CorrectionRequestController::class, 'store'])->name('corrections.store');
 
+    Route::get('alerts', [AlertController::class, 'index'])->name('alerts.index');
+
     Route::get('approvals', [ApprovalController::class, 'index'])->name('approvals.index');
     Route::post('approvals/{correctionRequest}/approve', [ApprovalController::class, 'approve'])->name('approvals.approve');
     Route::post('approvals/{correctionRequest}/reject', [ApprovalController::class, 'reject'])->name('approvals.reject');
@@ -28,6 +32,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('closings/close', [ClosingController::class, 'close'])->name('closings.close');
         Route::post('closings/reopen', [ClosingController::class, 'reopen'])->name('closings.reopen');
         Route::get('closings/csv', [ClosingController::class, 'csv'])->name('closings.csv');
+
+        Route::get('assignments', [AssignmentController::class, 'index'])->name('assignments.index');
+        Route::post('assignments', [AssignmentController::class, 'store'])->name('assignments.store');
+        Route::patch('assignments/{assignment}', [AssignmentController::class, 'update'])->name('assignments.update');
+        Route::get('assignments/{assignment}/report', [AssignmentController::class, 'report'])->name('assignments.report');
     });
 });
 

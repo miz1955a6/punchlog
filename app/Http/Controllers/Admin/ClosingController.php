@@ -8,6 +8,7 @@ use App\Models\Closing;
 use App\Models\User;
 use App\Services\AttendanceCalculator;
 use App\Services\ClosingService;
+use App\Support\Csv;
 use App\Support\YearMonth;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -98,34 +99,12 @@ class ClosingController extends Controller
             ];
         }
 
-        $csv = "\u{FEFF}".implode("\r\n", array_map(
-            fn (array $row) => implode(',', array_map(
-                fn (string $value) => $this->csvCell($value),
-                $row,
-            )),
-            $rows,
-        ))."\r\n";
-
         $service->auditCsvExport($admin, $month, count($rows) - 1);
 
-        return response($csv, 200, [
+        return response(Csv::build($rows), 200, [
             'Content-Type' => 'text/csv; charset=UTF-8',
             'Content-Disposition' => "attachment; filename=\"kintai_{$month}.csv\"",
         ]);
-    }
-
-    /**
-     * CSV セルのエスケープ。引用符の二重化に加え、= + - @ 等で始まる値には
-     * アポストロフィを前置して数式として評価されないようにする
-     * (CSV インジェクション対策。氏名はユーザーが自由に設定できるため)。
-     */
-    private function csvCell(string $value): string
-    {
-        if (preg_match('/^[=+\-@\t\r]/', $value) === 1) {
-            $value = "'".$value;
-        }
-
-        return '"'.str_replace('"', '""', $value).'"';
     }
 
     private function adminUser(Request $request): User

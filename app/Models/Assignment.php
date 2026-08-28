@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Database\Factories\AssignmentFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -73,12 +75,30 @@ class Assignment extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function coversDate(Carbon $date): bool
+    public function coversDate(CarbonInterface $date): bool
     {
-        // 日付単位の判定。時刻を持つ Carbon が渡されても日付で比較する。
-        $day = $date->copy()->startOfDay();
+        return $this->coversDay($date->toDateString());
+    }
 
-        return $day->gte($this->starts_on)
-            && ($this->ends_on === null || $day->lte($this->ends_on));
+    /**
+     * 期間の内外は Y-m-d の文字列で比較する。Carbon 同士の比較はタイムゾーン差で
+     * 開始日当日が期間外になる (JST 0:00 < UTC 0:00) ため使わない。
+     */
+    public function coversDay(string $day): bool
+    {
+        return $day >= $this->starts_on->toDateString()
+            && ($this->ends_on === null || $day <= $this->ends_on->toDateString());
+    }
+
+    /**
+     * 対象月 (Y-m) と期間が 1 日でも重なるか。
+     */
+    public function overlapsMonth(string $yearMonth): bool
+    {
+        $monthStart = "{$yearMonth}-01";
+        $monthEnd = CarbonImmutable::parse($monthStart)->endOfMonth()->toDateString();
+
+        return $this->starts_on->toDateString() <= $monthEnd
+            && ($this->ends_on === null || $this->ends_on->toDateString() >= $monthStart);
     }
 }

@@ -111,15 +111,13 @@ export default function Attendance({
                                             {formatMd(day.date)}
                                         </td>
                                         <td className="px-4 py-2">
-                                            {day.workLocation ? (
-                                                <Badge variant="outline">
-                                                    {
-                                                        workLocationLabels[
-                                                            day.workLocation
-                                                        ]
-                                                    }
-                                                </Badge>
-                                            ) : null}
+                                            <Badge variant="outline">
+                                                {
+                                                    workLocationLabels[
+                                                        day.workLocation
+                                                    ]
+                                                }
+                                            </Badge>
                                         </td>
                                         <td className="px-4 py-2 text-right font-mono tabular-nums">
                                             {day.clockIn ?? '—'}

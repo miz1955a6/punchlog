@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Domain\Attendance\DailyAttendance;
 use App\Domain\Attendance\MonthlyAttendance;
+use App\Domain\Attendance\Rounding;
 use App\Enums\PunchType;
 use App\Models\Punch;
 use App\Models\User;
@@ -305,12 +306,6 @@ class AttendanceCalculator
      */
     private function roundMonthly(int $minutes): int
     {
-        if ($this->roundingMode !== 'monthly_30min') {
-            return $minutes;
-        }
-
-        $remainder = $minutes % 60;
-
-        return $remainder < 30 ? $minutes - $remainder : $minutes + (60 - $remainder);
+        return Rounding::monthly($minutes, $this->roundingMode);
     }
 }
