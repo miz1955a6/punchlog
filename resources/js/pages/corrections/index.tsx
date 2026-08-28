@@ -79,7 +79,7 @@ export default function Corrections({ requests }: CorrectionsProps) {
                                                 className={
                                                     request.status ===
                                                     'rejected'
-                                                        ? 'text-sm text-red-600 dark:text-red-400'
+                                                        ? 'text-sm text-red-800 dark:text-red-400'
                                                         : 'text-sm text-muted-foreground'
                                                 }
                                             >

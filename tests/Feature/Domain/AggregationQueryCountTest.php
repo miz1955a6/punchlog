@@ -106,3 +106,20 @@ test('給与CSVのクエリ本数は社員数に比例しない', function () {
     expect($after)->toBe($before)
         ->and($after)->toBe(3);
 });
+
+test('メンバー一覧のクエリ本数は社員数に比例しない', function () {
+    $admin = User::factory()->admin()->create();
+    $manager = User::factory()->manager()->create();
+
+    $open = fn () => $this->actingAs($admin)->get(route('members.index'))->assertOk();
+
+    staffWithPunches(3, $manager);
+    $before = countQueries($open);
+
+    staffWithPunches(12, $manager);
+    $after = countQueries($open);
+
+    // 社員一覧 + 上長の eager load + 打刻のまとめ取得 (100人ごとに1本増える)
+    expect($after)->toBe($before)
+        ->and($after)->toBe(3);
+});

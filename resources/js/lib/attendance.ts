@@ -86,9 +86,9 @@ export const correctionStatusLabels: Record<CorrectionStatus, string> = {
 };
 
 export const correctionStatusStyles: Record<CorrectionStatus, string> = {
-    pending: 'bg-amber-500/15 text-amber-600 dark:text-amber-400',
-    approved: 'bg-green-500/15 text-green-600 dark:text-green-400',
-    rejected: 'bg-red-500/15 text-red-600 dark:text-red-400',
+    pending: 'bg-amber-500/15 text-amber-800 dark:text-amber-400',
+    approved: 'bg-green-500/15 text-green-800 dark:text-green-400',
+    rejected: 'bg-red-500/15 text-red-800 dark:text-red-400',
 };
 
 /** 月を YYYY年M月 表記にする */
