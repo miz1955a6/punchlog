@@ -7,6 +7,7 @@ import {
     FilePen,
     Lock,
     TriangleAlert,
+    Users,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
@@ -23,6 +24,7 @@ import {
 import { dashboard } from '@/routes';
 import { index as assignmentsIndex } from '@/routes/admin/assignments';
 import { index as closingsIndex } from '@/routes/admin/closings';
+import { index as usersIndex } from '@/routes/admin/users';
 import { index as alertsIndex } from '@/routes/alerts';
 import { index as approvalsIndex } from '@/routes/approvals';
 import { index as attendanceIndex } from '@/routes/attendance';
@@ -74,6 +76,11 @@ export function AppSidebar() {
                       title: 'アサイン',
                       href: assignmentsIndex(),
                       icon: Briefcase,
+                  },
+                  {
+                      title: 'ユーザー',
+                      href: usersIndex(),
+                      icon: Users,
                   },
               ]
             : []),
