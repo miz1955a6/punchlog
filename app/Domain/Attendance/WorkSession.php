@@ -6,6 +6,7 @@ use App\Enums\PunchType;
 use App\Enums\WorkLocation;
 use App\Enums\WorkSessionState;
 use App\Models\Punch;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use InvalidArgumentException;
@@ -55,9 +56,136 @@ final class WorkSession
         return $this->lastPunch()->punched_at;
     }
 
+    /**
+     * 勤務場所は出勤打刻のものを正とする。出勤打刻がない日 (修正申請の途中など) は
+     * 最初の打刻で代用する。
+     */
     public function workLocation(): WorkLocation
     {
-        return $this->firstPunch()->work_location;
+        return ($this->punchOfType(PunchType::ClockIn) ?? $this->firstPunch())->work_location;
+    }
+
+    public function clockInAt(): ?CarbonImmutable
+    {
+        $punch = $this->punchOfType(PunchType::ClockIn);
+
+        return $punch === null ? null : $this->localTime($punch);
+    }
+
+    public function clockOutAt(): ?CarbonImmutable
+    {
+        $punch = $this->punchOfType(PunchType::ClockOut);
+
+        return $punch === null ? null : $this->localTime($punch);
+    }
+
+    /**
+     * 休憩区間。開始と終了が対になっていないものは含めない
+     * (対になっていない休憩が残る場合は isComplete が false になる)。
+     *
+     * @return array<int, array{0: CarbonImmutable, 1: CarbonImmutable}>
+     */
+    public function breakIntervals(): array
+    {
+        $intervals = [];
+        $start = null;
+
+        foreach ($this->punches as $punch) {
+            if ($punch->type === PunchType::BreakStart) {
+                $start = $this->localTime($punch);
+            } elseif ($punch->type === PunchType::BreakEnd && $start !== null) {
+                $intervals[] = [$start, $this->localTime($punch)];
+                $start = null;
+            }
+        }
+
+        return $intervals;
+    }
+
+    /**
+     * 労働時間を確定できる勤務日か。
+     *
+     * 出勤・退勤が揃っていること、休憩が対になっていること、休憩が [出勤, 退勤] の
+     * 窓の中で順序どおりに並んでいることを要求する。修正申請 (F-03) は打刻列を
+     * 全置換するため、集計側は壊れた並びを受け取りうる前提で判定する。
+     */
+    public function isComplete(): bool
+    {
+        $clockInAt = $this->clockInAt();
+        $clockOutAt = $this->clockOutAt();
+
+        if ($clockInAt === null || $clockOutAt === null) {
+            return false;
+        }
+
+        // 対になっていない休憩開始が残っていないか
+        $breakStarts = $this->punches->where('type', PunchType::BreakStart)->count();
+        if ($breakStarts !== count($this->breakIntervals())) {
+            return false;
+        }
+
+        $cursor = $clockInAt;
+        foreach ($this->breakIntervals() as [$start, $end]) {
+            if ($start->lt($cursor) || $end->lte($start) || $end->gt($clockOutAt)) {
+                return false;
+            }
+
+            $cursor = $end;
+        }
+
+        return true;
+    }
+
+    /**
+     * 実労働区間 = [出勤, 退勤] から休憩区間を除いた区間列。
+     * 確定できない勤務日では空を返す。
+     *
+     * @return array<int, array{0: CarbonImmutable, 1: CarbonImmutable}>
+     */
+    public function workedIntervals(): array
+    {
+        if (! $this->isComplete()) {
+            return [];
+        }
+
+        /** @var CarbonImmutable $clockInAt */
+        $clockInAt = $this->clockInAt();
+        /** @var CarbonImmutable $clockOutAt */
+        $clockOutAt = $this->clockOutAt();
+
+        $intervals = [];
+        $cursor = $clockInAt;
+
+        foreach ($this->breakIntervals() as [$start, $end]) {
+            if ($cursor->lt($start)) {
+                $intervals[] = [$cursor, $start];
+            }
+
+            $cursor = $end;
+        }
+
+        if ($cursor->lt($clockOutAt)) {
+            $intervals[] = [$cursor, $clockOutAt];
+        }
+
+        return $intervals;
+    }
+
+    private function punchOfType(PunchType $type): ?Punch
+    {
+        // 不変条件: clock_in / clock_out は勤務日ごとに最大1件 (DB の部分一意
+        // インデックスと、同一勤務日2勤務目を拒否するガードが保証する)
+        return $this->punches->firstWhere('type', $type);
+    }
+
+    /**
+     * 打刻時刻を勤務日の暦時刻 (JST) にする。保存は UTC (ADR-0005)。
+     */
+    private function localTime(Punch $punch): CarbonImmutable
+    {
+        return $punch->punched_at
+            ->toImmutable()
+            ->setTimezone((string) config('attendance.timezone'));
     }
 
     public function state(): WorkSessionState

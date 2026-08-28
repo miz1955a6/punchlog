@@ -3,9 +3,10 @@
 namespace App\Services;
 
 use App\Domain\Attendance\DailyAttendance;
+use App\Domain\Attendance\DailyWork;
 use App\Domain\Attendance\MonthlyAttendance;
 use App\Domain\Attendance\Rounding;
-use App\Enums\PunchType;
+use App\Domain\Attendance\WorkSession;
 use App\Models\Punch;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -79,45 +80,30 @@ class AttendanceCalculator
             ->get()
             ->groupBy(fn (Punch $punch) => $punch->work_date->toDateString());
 
-        /** @var array<string, array<string, mixed>> $days */
+        /** @var array<string, DailyWork> $days */
         $days = [];
         foreach ($punchesByDate as $date => $punches) {
-            $days[$date] = $this->summarizeDay((string) $date, $punches);
+            $days[(string) $date] = $this->summarizeDay((string) $date, $punches);
         }
         ksort($days);
 
-        $days = $this->attributeWeeklyOvertime($days);
-
-        $monthDays = collect($days)
-            ->filter(fn (array $day) => str_starts_with($day['date'], $yearMonth))
+        $monthDays = collect($this->attributeWeeklyOvertime($days))
+            ->filter(fn (DailyAttendance $day) => str_starts_with($day->workDate, $yearMonth))
             ->values();
 
-        $dtos = $monthDays->map(fn (array $day) => new DailyAttendance(
-            workDate: $day['date'],
-            workLocation: $day['location'],
-            clockInAt: $day['clock_in'],
-            clockOutAt: $day['clock_out'],
-            breakMinutes: $day['break'],
-            actualMinutes: $day['actual'],
-            statutoryMinutes: $day['statutory'],
-            overtimeMinutes: $day['overtime'],
-            nightMinutes: $day['night'],
-            incomplete: $day['incomplete'],
-        ));
-
-        $overtime = (int) $monthDays->sum('overtime');
-        $night = (int) $monthDays->sum('night');
+        $overtime = (int) $monthDays->sum(fn (DailyAttendance $day) => $day->overtimeMinutes);
+        $night = (int) $monthDays->sum(fn (DailyAttendance $day) => $day->nightMinutes);
         $overSixty = max(0, $overtime - $this->sixtyBoundary);
 
         return new MonthlyAttendance(
             yearMonth: $yearMonth,
-            days: $dtos,
-            actualMinutes: (int) $monthDays->sum('actual'),
-            statutoryMinutes: (int) $monthDays->sum('statutory'),
+            days: $monthDays,
+            actualMinutes: (int) $monthDays->sum(fn (DailyAttendance $day) => $day->actualMinutes),
+            statutoryMinutes: (int) $monthDays->sum(fn (DailyAttendance $day) => $day->statutoryMinutes),
             overtimeMinutes: $overtime,
             overtimeOverSixtyMinutes: $overSixty,
             nightMinutes: $night,
-            incompleteCount: $monthDays->where('incomplete', true)->count(),
+            incompleteCount: $monthDays->filter(fn (DailyAttendance $day) => $day->incomplete)->count(),
             // 割増区分ごとに丸めて合算する。over60 が正のとき 60h 以下分は
             // ちょうど 3600 (60の倍数) のため、合計への丸めと恒等になる
             roundedOvertimeMinutes: $this->roundMonthly($overtime - $overSixty) + $this->roundMonthly($overSixty),
@@ -127,100 +113,45 @@ class AttendanceCalculator
     }
 
     /**
-     * 1勤務日の打刻列から休憩控除後の実労働・休憩・深夜を導出する。
+     * 1勤務日の打刻列から、打刻だけで確定する値を導出する。
+     *
+     * 「その日に何が起きたか」(出退勤・休憩区間・確定できるか) の解釈は
+     * WorkSession が唯一の持ち主。ここで打刻列を読み直すと、打刻順序と
+     * 勤務場所の解釈が二重化する。
      *
      * @param  Collection<int, Punch>  $punches  punched_at 昇順
-     * @return array<string, mixed>
      */
-    private function summarizeDay(string $date, Collection $punches): array
+    private function summarizeDay(string $date, Collection $punches): DailyWork
     {
-        // 不変条件: clock_in / clock_out は勤務日ごとに最大1件 (DB部分一意
-        // インデックス+同一勤務日2勤務目の拒否ガードが保証する)
-        $clockIn = $punches->firstWhere('type', PunchType::ClockIn);
-        $clockOut = $punches->firstWhere('type', PunchType::ClockOut);
-        $location = $clockIn !== null
-            ? $clockIn->work_location
-            : $punches->firstOrFail()->work_location;
+        $session = WorkSession::fromPunches($punches);
 
-        $incompleteDay = [
-            'date' => $date,
-            'location' => $location,
-            'clock_in' => $clockIn?->punched_at->toImmutable()->setTimezone($this->timezone),
-            'clock_out' => $clockOut?->punched_at->toImmutable()->setTimezone($this->timezone),
-            'break' => 0, 'actual' => 0, 'statutory' => 0, 'overtime' => 0, 'night' => 0,
-            'incomplete' => true,
-        ];
-
-        // 出勤・退勤がない日は確定不能。労働時間は算出しない (ADR-0008)
-        if ($clockIn === null || $clockOut === null) {
-            return $incompleteDay;
+        // 出退勤の欠落・休憩の不整合がある日は確定不能。労働時間は算出しない (ADR-0008)
+        if (! $session->isComplete()) {
+            return DailyWork::incomplete(
+                workDate: $date,
+                workLocation: $session->workLocation(),
+                clockInAt: $session->clockInAt(),
+                clockOutAt: $session->clockOutAt(),
+            );
         }
 
-        $clockInAt = $clockIn->punched_at->toImmutable()->setTimezone($this->timezone);
-        $clockOutAt = $clockOut->punched_at->toImmutable()->setTimezone($this->timezone);
+        $breaks = $session->breakIntervals();
+        $worked = $session->workedIntervals();
 
-        // 休憩区間 (状態機械により開始/終了は必ず対になっている)
-        $breaks = [];
-        $breakStart = null;
-        foreach ($punches as $punch) {
-            if ($punch->type === PunchType::BreakStart) {
-                $breakStart = $punch->punched_at->toImmutable()->setTimezone($this->timezone);
-            } elseif ($punch->type === PunchType::BreakEnd && $breakStart !== null) {
-                $breaks[] = [$breakStart, $punch->punched_at->toImmutable()->setTimezone($this->timezone)];
-                $breakStart = null;
-            }
-        }
-
-        // 防御: 対になっていない休憩、[出勤, 退勤] の窓を外れた・順序の壊れた
-        // 休憩を含む日は確定不能として扱う (修正申請経由の不整合データ対策)
-        if ($breakStart !== null || ! $this->breaksAreConsistent($breaks, $clockInAt, $clockOutAt)) {
-            return $incompleteDay;
-        }
-
-        // 実労働区間 = [出勤, 退勤] から休憩区間を除いた区間列
-        $segments = [];
-        $cursor = $clockInAt;
-        foreach ($breaks as [$start, $end]) {
-            if ($cursor->lt($start)) {
-                $segments[] = [$cursor, $start];
-            }
-            $cursor = $end;
-        }
-        if ($cursor->lt($clockOutAt)) {
-            $segments[] = [$cursor, $clockOutAt];
-        }
-
-        return [
-            'date' => $date,
-            'location' => $location,
-            'clock_in' => $clockInAt,
-            'clock_out' => $clockOutAt,
+        return new DailyWork(
+            workDate: $date,
+            workLocation: $session->workLocation(),
+            clockInAt: $session->clockInAt(),
+            clockOutAt: $session->clockOutAt(),
             // 秒は区間合計後に1回だけ切り捨てる (区間ごとの切り捨てで過少計上しない)
-            'break' => (int) collect($breaks)
+            breakMinutes: (int) collect($breaks)
                 ->sum(fn (array $pair) => $pair[0]->diffInMinutes($pair[1])),
-            'actual' => (int) collect($segments)
+            actualMinutes: (int) collect($worked)
                 ->sum(fn (array $pair) => $pair[0]->diffInMinutes($pair[1])),
-            'statutory' => 0, 'overtime' => 0,
-            'night' => (int) collect($segments)
+            nightMinutes: (int) collect($worked)
                 ->sum(fn (array $pair) => $this->nightMinutes($pair[0], $pair[1])),
-            'incomplete' => false,
-        ];
-    }
-
-    /**
-     * @param  array<int, array{0: CarbonImmutable, 1: CarbonImmutable}>  $breaks
-     */
-    private function breaksAreConsistent(array $breaks, CarbonImmutable $clockInAt, CarbonImmutable $clockOutAt): bool
-    {
-        $cursor = $clockInAt;
-        foreach ($breaks as [$start, $end]) {
-            if ($start->lt($cursor) || $end->lte($start) || $end->gt($clockOutAt)) {
-                return false;
-            }
-            $cursor = $end;
-        }
-
-        return true;
+            incomplete: false,
+        );
     }
 
     /**
@@ -229,32 +160,38 @@ class AttendanceCalculator
      * 日8h超は当日の法定外。週の累計は日8h超計上分を除いた base(=min(実労働, 8h))
      * で数え、40hを超過した分を「超過が発生した勤務日」の法定外に加算する。
      *
-     * @param  array<string, array<string, mixed>>  $days  勤務日昇順
-     * @return array<string, array<string, mixed>>
+     * @param  array<string, DailyWork>  $days  勤務日昇順
+     * @return array<string, DailyAttendance>
      */
     private function attributeWeeklyOvertime(array $days): array
     {
         $cumulative = [];
+        $settled = [];
+
         foreach ($days as $date => $day) {
-            if ($day['incomplete']) {
+            if ($day->incomplete) {
+                $settled[$date] = $day->settle(statutoryMinutes: 0, overtimeMinutes: 0);
+
                 continue;
             }
 
             $week = $this->weekStart(CarbonImmutable::parse($date, $this->timezone))->toDateString();
             $before = $cumulative[$week] ?? 0;
 
-            $base = min($day['actual'], $this->dailyLimit);
+            $base = min($day->actualMinutes, $this->dailyLimit);
             $after = $before + $base;
             $cumulative[$week] = $after;
 
             $weeklyOvertime = max(0, $after - max($this->weeklyLimit, $before));
-            $dailyOvertime = max(0, $day['actual'] - $this->dailyLimit);
+            $dailyOvertime = max(0, $day->actualMinutes - $this->dailyLimit);
 
-            $days[$date]['overtime'] = $dailyOvertime + $weeklyOvertime;
-            $days[$date]['statutory'] = $base - $weeklyOvertime;
+            $settled[$date] = $day->settle(
+                statutoryMinutes: $base - $weeklyOvertime,
+                overtimeMinutes: $dailyOvertime + $weeklyOvertime,
+            );
         }
 
-        return $days;
+        return $settled;
     }
 
     /**
