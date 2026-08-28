@@ -46,6 +46,33 @@ Haiku は使用しない(プロジェクト方針)。
 - CI パス後のみマージ。`gh pr checks <PR> --watch --fail-fast` を**パイプせずに**実行し、終了コードで合否を判定してからマージする(`| tail` 等のパイプは exit code を握り潰し、fail のままマージする事故につながる — 実装6で実際に発生した教訓)
 - DB 制約(部分一意・EXCLUDE)のテストは CI の PostgreSQL ジョブで実施
 - **クエリや DB 制約に触る変更は、PR 前に手元でも PostgreSQL でテストを流す**(`docker compose up -d pgsql` + `DB_CONNECTION=pgsql ... php artisan test`)。SQLite では方言差と DB 制約が露見せず、CI で初めて落ちる
+- `composer ci:check` = ESLint + Prettier + tsc + **Vitest** + `composer test`(CI が回すのはこれ)
+- **npm の依存を足したら `package-lock.json` は Linux で作り直す**。macOS で `npm install` すると Linux 用の optional 依存(`@emnapi/*` など)が落ち、Docker の `npm ci` が `Missing: ... from lock file` で失敗する(2回踏んだ)
+
+  ```bash
+  docker run --rm -v "$PWD":/app -w /app node:24-bookworm-slim npm install --package-lock-only
+  ```
+
+### フロントエンドのテスト方針
+
+サーバ側の Pest は `assertInertia` で **props までしか見ない**。props から先(描画)は Vitest + Testing Library で守る。分担は次のとおり。
+
+| 対象 | どこで守るか |
+|---|---|
+| 権限・集計・打刻の状態遷移 | Pest(Feature / Unit) |
+| props の名前と値 | Pest の `assertInertia` |
+| 表示フォーマット(`H:mm`・`M/D(曜)`) | Vitest(`tests/js/lib`) |
+| props → UI の出し分け | Vitest + Testing Library(`tests/js/pages`) |
+| 配色のコントラスト | Vitest(`tests/js/design`)。oklch を sRGB に直して WCAG の比を計算する |
+| `aria-label` やラベルの抜け | ESLint(`eslint-plugin-jsx-a11y`) |
+
+- テストは `tests/js/` に置く(`resources/js` は配信物のまま保つ)。実行は `npm run test:js`、書きながら回すなら `npm run test:js:watch`
+- ページは props を受け取る素の React コンポーネントなので、Inertia のアプリを立てずに描画できる。`@inertiajs/react` は `tests/js/support/inertia.tsx` に差し替える(vitest.config.ts の alias)
+- **`@/routes/**` は Wayfinder の生成物**。クローン直後は `php artisan wayfinder:generate`(または `npm run build`)を先に流さないとページのテストが解決に失敗する
+- **画面の分岐を足したらテストも足す**。「状態で出し分ける」「空のときだけ文言を変える」は型では守れない
+- 色を触ったら `tests/js/design/contrast.test.ts` が通ることを確認する。目視では 4.5:1 を守れない(PR #45 で `opacity-70` により 2.71:1 まで落ちていた)
+
+やらないこと: E2E(Playwright)は主要動線が Pest の Feature テストと重複するため入れていない。Inertia の props 名と TS 型の突き合わせ(型生成)は別途検討する。
 
 ## 実装ロードマップ
 
