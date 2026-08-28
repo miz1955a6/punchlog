@@ -44,7 +44,7 @@ type UserRow = {
     assignments: AssignmentRow[];
 };
 
-type AssignmentsProps = {
+export type AssignmentsProps = {
     users: UserRow[];
     currentMonth: string;
 };

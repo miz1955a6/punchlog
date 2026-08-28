@@ -22,7 +22,7 @@ import {
     reopen as closingsReopen,
 } from '@/routes/admin/closings';
 
-type ClosingsProps = {
+export type ClosingsProps = {
     month: string;
     prevMonth: string;
     nextMonth: string;

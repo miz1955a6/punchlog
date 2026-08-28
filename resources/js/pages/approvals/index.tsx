@@ -33,7 +33,7 @@ type ApprovalRow = {
     createdAt: string | null;
 };
 
-type ApprovalsProps = {
+export type ApprovalsProps = {
     requests: ApprovalRow[];
 };
 

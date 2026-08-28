@@ -7,7 +7,7 @@ import { formatMd, minutesToHmm } from '@/lib/attendance';
 import { index as alertsIndex } from '@/routes/alerts';
 import { attendance as membersAttendance } from '@/routes/members';
 
-type AlertsProps = {
+export type AlertsProps = {
     missing: { userId: number; userName: string; dates: string[] }[];
     incomplete: { userId: number; userName: string; workDate: string }[];
     overtime: {

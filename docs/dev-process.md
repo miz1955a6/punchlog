@@ -67,6 +67,7 @@ Haiku は使用しない(プロジェクト方針)。
 | props → UI の出し分け | Vitest + Testing Library(`tests/js/pages`) |
 | 配色のコントラスト | Vitest(`tests/js/design`)。oklch を sRGB に直して WCAG の比を計算する |
 | `aria-label` やラベルの抜け | ESLint(`eslint-plugin-jsx-a11y`) |
+| **サーバの props と TS の型の一致** | Pest(生成物の照合)+ `tsc`(型注釈つき生成物の検査) |
 
 - テストは `tests/js/` に置く(`resources/js` は配信物のまま保つ)。実行は `npm run test:js`、書きながら回すなら `npm run test:js:watch`
 - ページは props を受け取る素の React コンポーネントなので、Inertia のアプリを立てずに描画できる。`@inertiajs/react` は `tests/js/support/inertia.tsx` に差し替える(vitest.config.ts の alias)
@@ -74,7 +75,19 @@ Haiku は使用しない(プロジェクト方針)。
 - **画面の分岐を足したらテストも足す**。「状態で出し分ける」「空のときだけ文言を変える」は型では守れない
 - 色を触ったら `tests/js/design/contrast.test.ts` が通ることを確認する。目視では 4.5:1 を守れない(PR #45 で `opacity-70` により 2.71:1 まで落ちていた)
 
-やらないこと: E2E(Playwright)は主要動線が Pest の Feature テストと重複するため入れていない。Inertia の props 名と TS 型の突き合わせ(型生成)は別途検討する。
+#### props と型の突き合わせ (`tests/Feature/PropsContractTest.php`)
+
+`assertInertia` は props の名前と値を見るが TS の型は見ない。`tsc` は手書きの型を見るが、サーバが本当にそれを送るかは見ない。両方が緑でも、コントローラ側の改名で画面に `undefined` が出る。
+
+そこで**実レスポンスの props を型注釈つきの TypeScript として書き出し**、`tests/js/fixtures/props.generated.ts` にコミットする。
+
+- Pest が「サーバの props = コミット済みの生成物」を、`tsc` が「生成物 ⊆ 各ページの `Props` 型」を見る。合わせて「サーバの props が TS の型を満たす」が守られる
+- props を変えたら `UPDATE_PROPS=1 php artisan test --filter=props` で更新し、**差分を読んでからコミットする**。生成物が PR の差分に出るので、形の変化がレビューで見える
+- 生成物は Prettier の対象外(`.prettierignore`)。整形すると PHP 側の出力と一致しなくなる
+- **一覧が空だと入れ子の型は検査されない**。`propsScenario()` は各画面が意味のある状態になるようにデータを作っている。props に配列を足したら、そこに1件以上入るようにシナリオも足すこと
+- 時刻は `Carbon::setTestNow` で固定する。相対日付が混ざると生成物が毎日変わる
+
+やらないこと: E2E(Playwright)は主要動線が Pest の Feature テストと重複するため入れていない。
 
 ## 実装ロードマップ
 
