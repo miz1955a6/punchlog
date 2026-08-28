@@ -85,7 +85,9 @@ class AlertService
      * 母集団は在籍中かつ入社日 (作成日) 以降 (ADR-0008)。
      *
      * 締め作業は翌月頭に行うため、未締めの前月も対象に含める。当月しか見ないと
-     * 締めのブロッカーになる前月の打刻漏れがどの画面にも出ない。
+     * 前月の打刻漏れがどの画面にも出ず、給与計算までに直せない。
+     * (打刻漏れ自体は締めを止めない。締めを止めるのは ClosingService::close()
+     *  が見る 承認待ちの修正申請・未完了勤務・前月の締め解除・締め済み の4つ)
      *
      * @param  Collection<int, User>  $users
      * @return array<int, array{userId: int, userName: string, dates: array<int, string>}>

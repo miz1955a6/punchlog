@@ -174,6 +174,7 @@ docker compose exec -e APP_ENV=local app php artisan db:seed --force   # デモ�
 - [デザイン方針](docs/design-guidelines.md) — shadcn/ui 準拠・状態表示規約・レスポンシブ原則
 - [ADR(設計判断記録)](docs/adr/) — スタック選定、シングルテナント、打刻を一次データとする方針など
 - [開発プロセス](docs/dev-process.md) — Issue 駆動・モデル使い分け・品質ゲート
+- [振り返り](docs/retrospective.md) — 何が効き、何が効かなかったか。レビュー指摘の推移、再発した事故、**この振り返り自身が同じ失敗をした話**
 - [デプロイ手順](docs/deployment.md) — 要件・環境変数・リリース手順・デプロイ前チェックリスト
 
 ## 開発プロセス
@@ -181,3 +182,5 @@ docker compose exec -e APP_ENV=local app php artisan db:seed --force   # デモ�
 Claude Code を実務チーム開発を模したプロセスで運用しています。Issue 駆動・PR 単位の開発、CLAUDE.md によるプロジェクト知識の共有、フック・許可リスト・laravel/pao による AI 協働の品質担保など。
 
 各 PR は実装後にセルフレビュー(境界値レビュー用サブエージェント + `/code-review`)を通し、指摘を潰してからマージしています。詳細は [dev-process.md](docs/dev-process.md) と [CLAUDE.md](CLAUDE.md) を参照してください。
+
+運用した結果は [retrospective.md](docs/retrospective.md) に残しています。**既にあるゲートを回すだけでは新しい欠陥は出てこない**(退行しか捕まえない)一方、**ゲートを新しく足す作業そのものが既存の欠陥を掘り出した**という観測や、再発した事故、失敗の傾向を記録しています。振り返りの初稿に確認していない断定が10件以上あり、レビューで覆された件も含めて残しています。
