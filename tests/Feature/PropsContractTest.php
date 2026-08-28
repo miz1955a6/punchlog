@@ -8,6 +8,8 @@ use App\Models\CorrectionRequest;
 use App\Models\User;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 
 /**
  * サーバが送る props と、ページが宣言している TypeScript の型を突き合わせる (Issue #48)。
@@ -47,7 +49,34 @@ const PAGES = [
     'assignments' => ['module' => '@/pages/admin/assignments', 'type' => 'AssignmentsProps'],
 ];
 
-/** 値を TypeScript のリテラルにする */
+/**
+ * 契約の対象外にしているページと、その理由。
+ *
+ * 認証・設定まわりは Laravel のスターターキット由来で、props はフレームワーク側が
+ * 決めている。ここでは自分たちで props を組んでいる業務画面を対象にする。
+ *
+ * @var array<string, string>
+ */
+const UNCOVERED = [
+    'welcome' => 'ランディングページ。固有の props を持たない',
+    'auth/login' => 'スターターキット',
+    'auth/confirm-password' => 'スターターキット',
+    'auth/forgot-password' => 'スターターキット',
+    'auth/reset-password' => 'スターターキット',
+    'auth/two-factor-challenge' => 'スターターキット',
+    'auth/verify-email' => 'スターターキット',
+    'settings/appearance' => 'スターターキット',
+    'settings/profile' => 'スターターキット',
+    'settings/security' => 'スターターキット',
+];
+
+/**
+ * 値を TypeScript のリテラルにする。
+ *
+ * オブジェクトは stdClass、配列はリストとして受け取る (json_decode の
+ * assoc を使わない)。空の連想配列と空のリストを取り違えると、`Record<...>` の
+ * prop が `[]` として書き出され、生成し直しても直らない型エラーになる。
+ */
 function tsLiteral(mixed $value, int $depth = 1): string
 {
     $indent = str_repeat('    ', $depth);
@@ -66,17 +95,19 @@ function tsLiteral(mixed $value, int $depth = 1): string
     }
 
     if (is_string($value)) {
-        return "'".str_replace(['\\', "'", "\n"], ['\\\\', "\\'", '\n'], $value)."'";
+        return tsString($value);
     }
 
-    if ($value === []) {
-        return '[]';
+    $isList = is_array($value);
+    $entries = $isList ? $value : get_object_vars($value);
+
+    if ($entries === []) {
+        return $isList ? '[]' : '{}';
     }
 
-    $isList = array_is_list($value);
     $lines = [];
 
-    foreach ($value as $key => $item) {
+    foreach ($entries as $key => $item) {
         $literal = tsLiteral($item, $depth + 1);
         $lines[] = $isList
             ? "{$indent}{$literal},"
@@ -84,6 +115,27 @@ function tsLiteral(mixed $value, int $depth = 1): string
     }
 
     return ($isList ? "[\n" : "{\n").implode("\n", $lines)."\n{$closing}".($isList ? ']' : '}');
+}
+
+/**
+ * 文字列を単引用符の TS リテラルにする。
+ *
+ * 改行系を落とすと「生成しただけで tsc が Unterminated string literal で落ちる」
+ * 状態になる。textarea の入力は CRLF で届く (HTML 仕様) ので CR も対象。
+ */
+function tsString(string $value): string
+{
+    $escaped = strtr($value, [
+        '\\' => '\\\\',
+        "'" => "\\'",
+        "\n" => '\n',
+        "\r" => '\r',
+        "\t" => '\t',
+        "\u{2028}" => '\u2028',
+        "\u{2029}" => '\u2029',
+    ]);
+
+    return "'{$escaped}'";
 }
 
 /** 最初に食い違った行を前後の文脈つきで返す (更新前に原因を読めるように) */
@@ -97,15 +149,26 @@ function firstDifference(string $committed, string $generated): string
             continue;
         }
 
-        $context = implode("\n", array_slice($after, max(0, $index - 3), 3));
+        $from = max(0, $index - 3);
+        $context = implode("\n", array_slice($after, $from, $index - $from));
 
         return 'はじめて食い違った行 ('.($index + 1)."行目):\n"
-            .$context."\n"
-            .'- コミット済み: '.($before[$index] ?? '(行がありません))')."\n"
+            .($context === '' ? '' : $context."\n")
+            .'- コミット済み: '.($before[$index] ?? '(行がありません)')."\n"
             .'+ サーバの props: '.$line;
     }
 
     return '生成物のほうが短くなっています。';
+}
+
+/**
+ * import 元からコンポーネント名を出す (`@/pages/alerts/index` → `alerts/index`)。
+ *
+ * @param  array{module: string, type: string}  $page
+ */
+function componentOf(array $page): string
+{
+    return Str::after($page['module'], '@/pages/');
 }
 
 /** 識別子として書けないキーだけ引用符でくくる */
@@ -263,18 +326,26 @@ test('サーバの props はコミット済みの生成物と一致する', func
     $imports = [];
     $blocks = [];
 
-    foreach (PAGES as $name => $page) {
+    foreach (PAGES as $name => $definition) {
         [$actor, $url] = $requests[$name];
         $response = $this->actingAs($actor)->get($url);
         $response->assertOk();
 
-        $props = $response->viewData('page')['props'];
-        // ブラウザが受け取る形に揃える (Collection や Arrayable を素の配列にする)
-        $props = json_decode(json_encode(Arr::except($props, $shared)), true);
-        ksort($props);
+        $page = $response->viewData('page');
 
-        $imports[] = "import type { {$page['type']} } from '{$page['module']}';";
-        $blocks[] = "export const {$name}: {$page['type']} = ".tsLiteral($props).';';
+        // ルートが別のコンポーネントを描くようになったら型の付け先も変わる。
+        // module がそのままコンポーネント名になっているので、ここで固定する
+        expect($page['component'])->toBe(componentOf($definition));
+
+        // ブラウザが受け取る形に揃える (Collection や Arrayable を素の値にする)。
+        // assoc を使わないのは、空の連想配列を [] と書き出さないため
+        $props = json_decode(json_encode(Arr::except($page['props'], $shared)));
+        $props = get_object_vars($props);
+        ksort($props);
+        $props = (object) $props;
+
+        $imports[] = "import type { {$definition['type']} } from '{$definition['module']}';";
+        $blocks[] = "export const {$name}: {$definition['type']} = ".tsLiteral($props).';';
     }
 
     // 同じ型を別の状態で2回書き出すページがあるので、import は重複を除く
@@ -297,7 +368,9 @@ test('サーバの props はコミット済みの生成物と一致する', func
 
     $path = base_path(GENERATED);
 
-    if (env('UPDATE_PROPS') !== null) {
+    // 値を見ずに「設定されていれば更新」にすると、UPDATE_PROPS=0 を
+    // 環境に残した人が気づかないまま生成物を書き換えてしまう
+    if (filter_var(env('UPDATE_PROPS'), FILTER_VALIDATE_BOOL)) {
         file_put_contents($path, $generated);
     }
 
@@ -313,4 +386,39 @@ test('サーバの props はコミット済みの生成物と一致する', func
             .firstDifference($committed, $generated)
         );
     }
+});
+
+test('契約の対象は明示され、ページを足したら気づける', function () {
+    // PAGES は手で並べたリストなので、増えたページが黙って対象外になりうる。
+    // ファイルの一覧と突き合わせて、どちらかに書くことを強制する
+    $files = collect(File::allFiles(resource_path('js/pages')))
+        ->filter(fn ($file) => $file->getExtension() === 'tsx')
+        ->map(fn ($file) => str_replace(
+            [resource_path('js/pages').'/', '.tsx'],
+            '',
+            $file->getPathname(),
+        ))
+        ->sort()
+        ->values();
+
+    $declared = collect(PAGES)
+        ->map(fn (array $page) => componentOf($page))
+        ->merge(array_keys(UNCOVERED))
+        ->unique()
+        ->sort()
+        ->values();
+
+    expect($declared->all())->toBe(
+        $files->all(),
+        'ページを足したら PAGES か UNCOVERED のどちらかに書いてください。'
+    );
+});
+
+test('生成器は TS として壊れないリテラルを書く', function () {
+    // 生成物が壊れると tsc が Unterminated string literal で落ち、
+    // 「生成し直しても直らない」状態になるため、書き出し側も固定する
+    expect(tsLiteral([]))->toBe('[]')
+        ->and(tsLiteral((object) []))->toBe('{}')
+        ->and(tsString("改行\r\nと'引用符\\とタブ\t"))
+        ->toBe("'改行\\r\\nと\\'引用符\\\\とタブ\\t'");
 });

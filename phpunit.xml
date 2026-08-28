@@ -19,6 +19,9 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- 丸めは集計値に効く。手元の .env で結果が変わらないよう既定に固定する -->
+        <env name="ATTENDANCE_ROUNDING_MODE" value="none"/>
+        <env name="ATTENDANCE_BILLING_ROUNDING_MODE" value="none"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>

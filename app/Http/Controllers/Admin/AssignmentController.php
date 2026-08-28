@@ -26,7 +26,7 @@ class AssignmentController extends Controller
 
         $users = User::query()
             ->active()
-            ->with(['assignments' => fn ($query) => $query->orderByDesc('starts_on')])
+            ->with(['assignments' => fn ($query) => $query->orderByDesc('starts_on')->orderByDesc('id')])
             ->orderBy('name')
             ->get()
             ->map(fn (User $user) => [

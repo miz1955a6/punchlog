@@ -30,6 +30,8 @@ class ApprovalController extends Controller
             })
             ->with('user:id,name')
             ->orderBy('created_at')
+            // 同時刻の申請で並びが決まらなくなるのを防ぐ
+            ->orderBy('id')
             ->limit(50)
             ->get()
             ->map(fn (CorrectionRequest $item) => [
