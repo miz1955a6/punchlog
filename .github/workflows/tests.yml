@@ -91,3 +91,101 @@ jobs:
 
       - name: Run Tests
         run: php artisan test
+
+  # イメージは CI で一度もビルドされていなかったため、Dockerfile の破損や
+  # lockfile に残った Linux 用 optional 依存の欠落が「デプロイしようとした時」に
+  # しか分からなかった (lockfile の事故は2回起きている)。
+  #
+  # ビルドが通るだけでは AUTORUN_* やファイル権限の事故を捕まえられないので、
+  # 本番と同じ PostgreSQL 相手に起動し、ヘルスチェックに応答するまで見る。
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: punchlog
+          POSTGRES_USER: punchlog
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build image
+        run: docker build --tag punchlog:ci .
+
+      # 本番の環境変数の形に寄せる。APP_KEY はここで使い捨てを作る
+      # (リポジトリに置くと、テスト用の鍵が本番に紛れ込みうる)
+      - name: Prepare runtime env
+        run: |
+          {
+            echo "APP_NAME=PunchLog"
+            echo "APP_ENV=production"
+            echo "APP_KEY=base64:$(openssl rand -base64 32)"
+            echo "APP_DEBUG=false"
+            echo "APP_URL=http://127.0.0.1:8080"
+            echo "DB_CONNECTION=pgsql"
+            echo "DB_HOST=127.0.0.1"
+            echo "DB_PORT=5432"
+            echo "DB_DATABASE=punchlog"
+            echo "DB_USERNAME=punchlog"
+            echo "DB_PASSWORD=password"
+            echo "SESSION_DRIVER=database"
+            echo "CACHE_STORE=database"
+            echo "QUEUE_CONNECTION=database"
+          } > runtime.env
+
+      # デプロイ手順と同じく、マイグレーションは起動時ではなく明示的に1回流す
+      - name: Run migrations from the image
+        run: docker run --rm --network host --env-file runtime.env punchlog:ci php artisan migrate --force
+
+      - name: Start container
+        run: docker run --detach --name punchlog --network host --env-file runtime.env punchlog:ci
+
+      - name: Wait for health check
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/up > /dev/null 2>&1; then
+              echo "healthy after ${attempt} attempt(s)"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "コンテナが /up に応答しませんでした"
+          exit 1
+
+      # /up はヘルスチェック用の軽いルートなので、画面が出るところまでは見ない。
+      # ビルド済み資産の取り込みと VITE_APP_NAME の焼き込みを確かめる
+      # (資産名を .env なしでビルドすると、タイトルが既定の "Laravel" になる)
+      - name: Verify the built assets are served
+        run: |
+          page=$(curl --fail --silent http://127.0.0.1:8080/login)
+          echo "$page" | grep -q '/build/assets/app-' \
+            || { echo "ビルド済み資産が読み込まれていません"; exit 1; }
+          echo "$page" | grep -q '<title>PunchLog</title>' \
+            || { echo "VITE_APP_NAME が焼き込まれていません"; exit 1; }
+
+      # 本番相当の権限 (アプリのファイルは root 所有) が壊れていないか。
+      # 全体を www-data 所有にすると public/index.php を書き換えられる
+      - name: Verify the app files stay read-only for the runtime user
+        run: |
+          docker exec punchlog sh -c 'test ! -w public/index.php && test ! -w vendor' \
+            || { echo "実行ユーザーがアプリのファイルを書き換えられます"; exit 1; }
+          docker exec punchlog sh -c 'test -w storage && test -w bootstrap/cache' \
+            || { echo "storage / bootstrap/cache に書き込めません"; exit 1; }
+
+      - name: Show container logs
+        if: always()
+        run: docker logs punchlog
