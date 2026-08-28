@@ -1,0 +1,28 @@
+# ビルドコンテキストから除外する。ホストの生成物をイメージに持ち込むと、
+# コンテナ内でビルドし直す意味がなくなる (プラットフォーム差・秘密情報の混入)。
+.git
+.github
+.env
+.env.*
+!.env.example
+!.env.production.example
+node_modules
+vendor
+public/build
+public/hot
+public/storage
+storage/framework/cache/data/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/logs/*
+database/database.sqlite
+.phpunit.cache
+.phpunit.result.cache
+tests
+docs
+compose.yaml
+Dockerfile
+.dockerignore
+.idea
+.vscode
+.DS_Store

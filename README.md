@@ -122,6 +122,17 @@ php artisan migrate:fresh --seed       # デモデータ投入(任意)
 composer run dev                       # http://localhost:8000
 ```
 
+Docker で本番と同じ構成(PostgreSQL + nginx/php-fpm)を動かす場合:
+
+```bash
+php artisan key:generate               # .env に APP_KEY がなければ先に生成
+docker compose up -d
+docker compose exec app php artisan migrate --force
+docker compose exec app php artisan db:seed --force   # デモデータ(任意)
+```
+
+`docker compose up -d pgsql` だけ起動すれば、ホストの PHP から PostgreSQL 相手にテストを流せる(詳細は[デプロイ手順](docs/deployment.md))。SQLite では検証できない DB 制約と SQL の方言差を、CI を待たずに確認できる。
+
 デモデータのログイン(パスワードはすべて `password`):
 
 | ロール | メールアドレス | 見どころ |
