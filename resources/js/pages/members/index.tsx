@@ -2,6 +2,7 @@ import { Head, Link } from '@inertiajs/react';
 import { ChevronRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import { minutesToHmm, monthTitle } from '@/lib/attendance';
 import {
     attendance as membersAttendance,
     index as membersIndex,
@@ -16,6 +17,9 @@ type MemberRow = {
     managerName: string | null;
     active: boolean;
     self: boolean;
+    actualMinutes: number;
+    overtimeMinutes: number;
+    incompleteCount: number;
 };
 
 type MembersProps = {
@@ -34,11 +38,11 @@ export default function Members({ month, members }: MembersProps) {
         <>
             <Head title="メンバー" />
             <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-4">
-                <div>
+                <div className="flex items-baseline justify-between">
                     <h1 className="text-xl font-semibold">メンバー</h1>
-                    <p className="mt-1 text-sm text-muted-foreground">
-                        勤怠を閲覧できるメンバーです。上長は直属の部下、管理者は全社員が対象です。
-                    </p>
+                    <span className="text-sm text-muted-foreground">
+                        {monthTitle(month)} の実績
+                    </span>
                 </div>
 
                 <Card>
@@ -53,9 +57,9 @@ export default function Members({ month, members }: MembersProps) {
                                         )}
                                         className="flex items-center justify-between gap-2 px-4 py-3 hover:bg-muted/50"
                                     >
-                                        <span className="flex flex-col gap-1">
+                                        <span className="flex min-w-0 flex-col gap-1">
                                             <span className="flex items-center gap-2">
-                                                <span className="font-medium">
+                                                <span className="truncate font-medium">
                                                     {member.name}
                                                 </span>
                                                 {member.self && (
@@ -68,6 +72,15 @@ export default function Members({ month, members }: MembersProps) {
                                                         無効
                                                     </Badge>
                                                 )}
+                                                {member.incompleteCount > 0 && (
+                                                    // 勤務中の当日も含むため警告色にはしない。
+                                                    // 対応が必要な未退勤はアラート画面が出す
+                                                    <Badge variant="secondary">
+                                                        未確定{' '}
+                                                        {member.incompleteCount}
+                                                        日
+                                                    </Badge>
+                                                )}
                                             </span>
                                             <span className="text-sm text-muted-foreground">
                                                 {roleLabels[member.role]}
@@ -75,7 +88,29 @@ export default function Members({ month, members }: MembersProps) {
                                                     ` / 上長: ${member.managerName}`}
                                             </span>
                                         </span>
-                                        <ChevronRight className="size-4 text-muted-foreground" />
+                                        <span className="flex items-center gap-6">
+                                            <span className="flex flex-col items-end">
+                                                <span className="font-mono text-sm tabular-nums">
+                                                    {minutesToHmm(
+                                                        member.actualMinutes,
+                                                    )}
+                                                </span>
+                                                <span className="text-xs text-muted-foreground">
+                                                    実労働
+                                                </span>
+                                            </span>
+                                            <span className="flex w-16 flex-col items-end">
+                                                <span className="font-mono text-sm tabular-nums">
+                                                    {minutesToHmm(
+                                                        member.overtimeMinutes,
+                                                    )}
+                                                </span>
+                                                <span className="text-xs text-muted-foreground">
+                                                    時間外
+                                                </span>
+                                            </span>
+                                            <ChevronRight className="size-4 text-muted-foreground" />
+                                        </span>
                                     </Link>
                                 </li>
                             ))}

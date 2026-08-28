@@ -2,7 +2,6 @@ import { Head, router, usePage } from '@inertiajs/react';
 import { KeyRound, Pencil, Plus, UserMinus, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import {
@@ -206,6 +205,27 @@ export default function Users({
         return options;
     };
 
+    /**
+     * 権限の強い順に並べる。無効化されたユーザーはまとめて末尾に置き、
+     * 現役の名簿を読むときの視界から外す。
+     */
+    const groups = () => {
+        const active = users.filter((user) => user.active);
+        const byRole = (role: Role) =>
+            active.filter((user) => user.role === role);
+
+        return [
+            { title: '管理者', members: byRole('admin'), muted: false },
+            { title: '上長', members: byRole('manager'), muted: false },
+            { title: '一般社員', members: byRole('employee'), muted: false },
+            {
+                title: '無効',
+                members: users.filter((user) => !user.active),
+                muted: true,
+            },
+        ].filter((group) => group.members.length > 0);
+    };
+
     const blockerNotes = (blockers: Blockers | null) =>
         blockers === null
             ? []
@@ -257,85 +277,103 @@ export default function Users({
                         </Alert>
                     )}
 
-                <Card>
-                    <CardContent className="p-0">
-                        <ul className="divide-y">
-                            {users.map((user) => (
-                                <li
-                                    key={user.id}
-                                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
-                                >
-                                    <span className="flex flex-col gap-1">
-                                        <span className="flex items-center gap-2">
-                                            <span className="font-medium">
-                                                {user.name}
+                {groups().map((group) => (
+                    <section key={group.title} className="flex flex-col gap-2">
+                        <div className="flex items-baseline gap-2">
+                            <h2 className="text-sm font-semibold">
+                                {group.title}
+                            </h2>
+                            <span className="text-xs text-muted-foreground">
+                                {group.members.length}名
+                            </span>
+                        </div>
+                        <Card
+                            className={group.muted ? 'opacity-70' : undefined}
+                        >
+                            <CardContent className="p-0">
+                                <ul className="divide-y">
+                                    {group.members.map((user) => (
+                                        <li
+                                            key={user.id}
+                                            className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
+                                        >
+                                            <span className="flex flex-col gap-1">
+                                                <span className="flex items-center gap-2">
+                                                    <span className="font-medium">
+                                                        {user.name}
+                                                    </span>
+                                                    {user.managerName && (
+                                                        <span className="text-xs text-muted-foreground">
+                                                            上長:{' '}
+                                                            {user.managerName}
+                                                        </span>
+                                                    )}
+                                                </span>
+                                                <span className="text-sm text-muted-foreground">
+                                                    {user.email}
+                                                </span>
                                             </span>
-                                            <Badge variant="outline">
-                                                {roleLabels[user.role]}
-                                            </Badge>
-                                            {!user.active && (
-                                                <Badge variant="secondary">
-                                                    無効
-                                                </Badge>
-                                            )}
-                                        </span>
-                                        <span className="text-sm text-muted-foreground">
-                                            {user.email}
-                                            {user.managerName &&
-                                                ` / 上長: ${user.managerName}`}
-                                        </span>
-                                    </span>
-                                    <span className="flex items-center gap-1">
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            aria-label="編集"
-                                            onClick={() => startEditing(user)}
-                                        >
-                                            <Pencil className="size-4" />
-                                        </Button>
-                                        <Button
-                                            variant="ghost"
-                                            size="icon"
-                                            aria-label="パスワードを再発行"
-                                            onClick={() => setResetting(user)}
-                                        >
-                                            <KeyRound className="size-4" />
-                                        </Button>
-                                        {user.active ? (
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                aria-label="無効化"
-                                                onClick={() =>
-                                                    setDeactivating(user)
-                                                }
-                                            >
-                                                <UserMinus className="size-4" />
-                                            </Button>
-                                        ) : (
-                                            <Button
-                                                variant="ghost"
-                                                size="icon"
-                                                aria-label="再有効化"
-                                                disabled={processing}
-                                                onClick={() =>
-                                                    act(
-                                                        usersReactivate({
-                                                            user: user.id,
-                                                        }).url,
-                                                    )
-                                                }
-                                            >
-                                                <UserPlus className="size-4" />
-                                            </Button>
-                                        )}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
-                    </CardContent>
-                </Card>
+                                            <span className="flex items-center gap-1">
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    aria-label="編集"
+                                                    onClick={() =>
+                                                        startEditing(user)
+                                                    }
+                                                >
+                                                    <Pencil className="size-4" />
+                                                </Button>
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    aria-label="パスワードを再発行"
+                                                    onClick={() =>
+                                                        setResetting(user)
+                                                    }
+                                                >
+                                                    <KeyRound className="size-4" />
+                                                </Button>
+                                                {user.active ? (
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        aria-label="無効化"
+                                                        onClick={() =>
+                                                            setDeactivating(
+                                                                user,
+                                                            )
+                                                        }
+                                                    >
+                                                        <UserMinus className="size-4" />
+                                                    </Button>
+                                                ) : (
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="icon"
+                                                        aria-label="再有効化"
+                                                        disabled={processing}
+                                                        onClick={() =>
+                                                            act(
+                                                                usersReactivate(
+                                                                    {
+                                                                        user: user.id,
+                                                                    },
+                                                                ).url,
+                                                            )
+                                                        }
+                                                    >
+                                                        <UserPlus className="size-4" />
+                                                    </Button>
+                                                )}
+                                            </span>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </CardContent>
+                        </Card>
+                    </section>
+                ))}
             </div>
 
             <Dialog

@@ -152,6 +152,11 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
         );
     };
 
+    // 常駐者を主役にする。アサインのない社員をカードで並べると、
+    // 見たい情報 (期間と精算幅) が空カードに埋もれる
+    const assigned = users.filter((user) => user.assignments.length > 0);
+    const inHouse = users.filter((user) => user.assignments.length === 0);
+
     const startEditing = (assignment: AssignmentRow) => {
         setFormError(null);
         setForm({
@@ -205,7 +210,7 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                     </Alert>
                 )}
 
-                {users.map((user) => (
+                {assigned.map((user) => (
                     <Card key={user.id}>
                         <CardHeader>
                             <CardTitle className="text-base">
@@ -213,37 +218,40 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                             </CardTitle>
                         </CardHeader>
                         <CardContent>
-                            {user.assignments.length === 0 ? (
-                                <p className="text-sm text-muted-foreground">
-                                    アサインなし(社内勤務)
-                                </p>
-                            ) : (
+                            {user.assignments.length === 0 ? null : (
                                 <ul className="flex flex-col gap-2 text-sm">
                                     {user.assignments.map((assignment) => (
                                         <li
                                             key={assignment.id}
                                             className="flex flex-wrap items-center justify-between gap-2"
                                         >
-                                            <span className="flex items-center gap-2">
-                                                <Badge variant="outline">
+                                            <span className="flex items-center gap-3">
+                                                <Badge
+                                                    variant={
+                                                        assignment.endsOn ===
+                                                        null
+                                                            ? 'default'
+                                                            : 'secondary'
+                                                    }
+                                                >
                                                     {assignment.clientName}
                                                 </Badge>
                                                 <span className="font-mono text-xs text-muted-foreground tabular-nums">
                                                     {formatMd(
                                                         assignment.startsOn,
                                                     )}
-                                                    〜
+                                                    {' 〜 '}
                                                     {assignment.endsOn
                                                         ? formatMd(
                                                               assignment.endsOn,
                                                           )
-                                                        : ''}
+                                                        : '継続中'}
                                                 </span>
                                                 {assignment.settlementMinHours !==
                                                     null &&
                                                     assignment.settlementMaxHours !==
                                                         null && (
-                                                        <span className="text-xs text-muted-foreground">
+                                                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
                                                             精算{' '}
                                                             {
                                                                 assignment.settlementMinHours
@@ -299,6 +307,14 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                         </CardContent>
                     </Card>
                 ))}
+
+                {inHouse.length > 0 && (
+                    // 常駐していない社員はカードで場所を取らせず、1行にまとめる
+                    <p className="text-sm text-muted-foreground">
+                        社内勤務(アサインなし):{' '}
+                        {inHouse.map((user) => user.name).join('、')}
+                    </p>
+                )}
             </div>
 
             <Dialog
