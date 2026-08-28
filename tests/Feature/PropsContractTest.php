@@ -86,6 +86,28 @@ function tsLiteral(mixed $value, int $depth = 1): string
     return ($isList ? "[\n" : "{\n").implode("\n", $lines)."\n{$closing}".($isList ? ']' : '}');
 }
 
+/** 最初に食い違った行を前後の文脈つきで返す (更新前に原因を読めるように) */
+function firstDifference(string $committed, string $generated): string
+{
+    $before = explode("\n", $committed);
+    $after = explode("\n", $generated);
+
+    foreach ($after as $index => $line) {
+        if (($before[$index] ?? null) === $line) {
+            continue;
+        }
+
+        $context = implode("\n", array_slice($after, max(0, $index - 3), 3));
+
+        return 'はじめて食い違った行 ('.($index + 1)."行目):\n"
+            .$context."\n"
+            .'- コミット済み: '.($before[$index] ?? '(行がありません))')."\n"
+            .'+ サーバの props: '.$line;
+    }
+
+    return '生成物のほうが短くなっています。';
+}
+
 /** 識別子として書けないキーだけ引用符でくくる */
 function tsKey(string $key): string
 {
@@ -104,20 +126,24 @@ function propsScenario(): array
     // 全員を前月頭の入社にしないと、当月の漏れが1件も出ない
     $hired = ['created_at' => jst('2026-07-01 09:00')->utc()];
 
+    // id は明示する。PostgreSQL のシーケンスはトランザクションのロールバックで
+    // 戻らないため、id を DB 任せにすると生成物がテストの実行順で変わる
+    // (SQLite は rowid を採番し直すので手元では気づけない)
+
     $admin = User::factory()->admin()->create([
-        'name' => '佐藤 健一', 'email' => 'admin@punchlog.test', ...$hired,
+        'id' => 101, 'name' => '佐藤 健一', 'email' => 'admin@punchlog.test', ...$hired,
     ]);
     $manager = User::factory()->manager()->create([
-        'name' => '鈴木 美咲', 'email' => 'manager@punchlog.test', ...$hired,
+        'id' => 102, 'name' => '鈴木 美咲', 'email' => 'manager@punchlog.test', ...$hired,
     ]);
     $employee = User::factory()->managedBy($manager)->create([
-        'name' => '田中 大輔', 'email' => 'employee@punchlog.test', ...$hired,
+        'id' => 103, 'name' => '田中 大輔', 'email' => 'employee@punchlog.test', ...$hired,
     ]);
     $overworked = User::factory()->managedBy($manager)->create([
-        'name' => '伊藤 翔', 'email' => 'sho@punchlog.test', ...$hired,
+        'id' => 104, 'name' => '伊藤 翔', 'email' => 'sho@punchlog.test', ...$hired,
     ]);
     $absent = User::factory()->managedBy($manager)->create([
-        'name' => '渡辺 結衣', 'email' => 'yui@punchlog.test', ...$hired,
+        'id' => 105, 'name' => '渡辺 結衣', 'email' => 'yui@punchlog.test', ...$hired,
     ]);
 
     // 勤怠一覧・給与計算のもとになる通常の勤務 (客先常駐で残業あり)
@@ -141,6 +167,7 @@ function propsScenario(): array
 
     // 精算幅つきの常駐アサイン (アラートの精算幅・アサイン管理)
     Assignment::factory()->create([
+        'id' => 201,
         'user_id' => $employee->id,
         'client_name' => 'テック商事',
         'starts_on' => '2026-04-01',
@@ -151,6 +178,7 @@ function propsScenario(): array
 
     // 修正申請 (承認済みと承認待ちの両方を出す)
     CorrectionRequest::factory()->create([
+        'id' => 301,
         'user_id' => $employee->id,
         'work_date' => '2026-08-05',
         'before_punches' => [
@@ -168,6 +196,7 @@ function propsScenario(): array
         'review_comment' => '作業ログと一致することを確認しました。',
     ]);
     CorrectionRequest::factory()->create([
+        'id' => 302,
         'user_id' => $employee->id,
         'work_date' => '2026-08-06',
         'before_punches' => [],
@@ -181,6 +210,7 @@ function propsScenario(): array
 
     // 締め済みの前月 (月次締め画面の closing)
     Closing::factory()->create([
+        'id' => 401,
         'year_month' => '2026-07',
         'closed_by' => $admin->id,
         'closed_at' => jst('2026-08-01 10:00')->utc(),
@@ -273,11 +303,14 @@ test('サーバの props はコミット済みの生成物と一致する', func
 
     expect(file_exists($path))->toBeTrue(GENERATED.' がありません');
 
-    if (file_get_contents($path) !== $generated) {
+    $committed = file_get_contents($path);
+
+    if ($committed !== $generated) {
         $this->fail(
             'サーバの props が '.GENERATED." と一致しません。\n"
             ."props を変えたなら `UPDATE_PROPS=1 php artisan test --filter=props` で更新し、\n"
-            .'差分を確認してからコミットしてください (型の追随漏れは tsc が拾います)。'
+            ."差分を確認してからコミットしてください (型の追随漏れは tsc が拾います)。\n\n"
+            .firstDifference($committed, $generated)
         );
     }
 });

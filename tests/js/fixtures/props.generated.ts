@@ -179,7 +179,7 @@ export const memberAttendance: AttendanceProps = {
         },
     ],
     member: {
-        id: 3,
+        id: 103,
         name: '田中 大輔',
         active: true,
     },
@@ -199,14 +199,14 @@ export const memberAttendance: AttendanceProps = {
 export const corrections: CorrectionsProps = {
     requests: [
         {
-            id: 2,
+            id: 302,
             workDate: '2026-08-06',
             status: 'pending',
             reason: '客先で打刻を忘れました。入退館記録では 9:00 入館・18:00 退館です。',
             reviewComment: null,
         },
         {
-            id: 1,
+            id: 301,
             workDate: '2026-08-05',
             status: 'approved',
             reason: '障害対応で 20:00 まで作業しましたが、退勤打刻が定時のままでした。',
@@ -244,7 +244,7 @@ export const correctionsCreate: CreateProps = {
 export const approvals: ApprovalsProps = {
     requests: [
         {
-            id: 2,
+            id: 302,
             userName: '田中 大輔',
             workDate: '2026-08-06',
             reason: '客先で打刻を忘れました。入退館記録では 9:00 入館・18:00 退館です。',
@@ -269,7 +269,7 @@ export const approvals: ApprovalsProps = {
 export const members: MembersProps = {
     members: [
         {
-            id: 4,
+            id: 104,
             name: '伊藤 翔',
             role: 'employee',
             managerName: '鈴木 美咲',
@@ -280,7 +280,7 @@ export const members: MembersProps = {
             incompleteCount: 0,
         },
         {
-            id: 5,
+            id: 105,
             name: '渡辺 結衣',
             role: 'employee',
             managerName: '鈴木 美咲',
@@ -291,7 +291,7 @@ export const members: MembersProps = {
             incompleteCount: 1,
         },
         {
-            id: 3,
+            id: 103,
             name: '田中 大輔',
             role: 'employee',
             managerName: '鈴木 美咲',
@@ -302,7 +302,7 @@ export const members: MembersProps = {
             incompleteCount: 1,
         },
         {
-            id: 2,
+            id: 102,
             name: '鈴木 美咲',
             role: 'manager',
             managerName: null,
@@ -320,14 +320,14 @@ export const alerts: AlertsProps = {
     calendarError: null,
     incomplete: [
         {
-            userId: 5,
+            userId: 105,
             userName: '渡辺 結衣',
             workDate: '2026-08-24',
         },
     ],
     missing: [
         {
-            userId: 4,
+            userId: 104,
             userName: '伊藤 翔',
             dates: [
                 '2026-08-24',
@@ -335,7 +335,7 @@ export const alerts: AlertsProps = {
             ],
         },
         {
-            userId: 1,
+            userId: 101,
             userName: '佐藤 健一',
             dates: [
                 '2026-08-03',
@@ -357,7 +357,7 @@ export const alerts: AlertsProps = {
             ],
         },
         {
-            userId: 5,
+            userId: 105,
             userName: '渡辺 結衣',
             dates: [
                 '2026-08-03',
@@ -378,7 +378,7 @@ export const alerts: AlertsProps = {
             ],
         },
         {
-            userId: 3,
+            userId: 103,
             userName: '田中 大輔',
             dates: [
                 '2026-08-06',
@@ -396,7 +396,7 @@ export const alerts: AlertsProps = {
             ],
         },
         {
-            userId: 2,
+            userId: 102,
             userName: '鈴木 美咲',
             dates: [
                 '2026-08-03',
@@ -420,7 +420,7 @@ export const alerts: AlertsProps = {
     ],
     overtime: [
         {
-            userId: 4,
+            userId: 104,
             userName: '伊藤 翔',
             overtimeMinutes: 3600,
             limitMinutes: 2700,
@@ -429,7 +429,7 @@ export const alerts: AlertsProps = {
     ],
     settlement: [
         {
-            userId: 3,
+            userId: 103,
             userName: '田中 大輔',
             clientName: 'テック商事',
             actualMinutes: 2160,
@@ -462,21 +462,21 @@ export const users: UsersProps = {
     },
     managerCandidates: [
         {
-            id: 1,
+            id: 101,
             name: '佐藤 健一',
         },
         {
-            id: 2,
+            id: 102,
             name: '鈴木 美咲',
         },
     ],
     users: [
         {
-            id: 4,
+            id: 104,
             name: '伊藤 翔',
             email: 'sho@punchlog.test',
             role: 'employee',
-            managerId: 2,
+            managerId: 102,
             managerName: '鈴木 美咲',
             active: true,
             blockers: {
@@ -486,7 +486,7 @@ export const users: UsersProps = {
             },
         },
         {
-            id: 1,
+            id: 101,
             name: '佐藤 健一',
             email: 'admin@punchlog.test',
             role: 'admin',
@@ -500,11 +500,11 @@ export const users: UsersProps = {
             },
         },
         {
-            id: 5,
+            id: 105,
             name: '渡辺 結衣',
             email: 'yui@punchlog.test',
             role: 'employee',
-            managerId: 2,
+            managerId: 102,
             managerName: '鈴木 美咲',
             active: true,
             blockers: {
@@ -514,11 +514,11 @@ export const users: UsersProps = {
             },
         },
         {
-            id: 3,
+            id: 103,
             name: '田中 大輔',
             email: 'employee@punchlog.test',
             role: 'employee',
-            managerId: 2,
+            managerId: 102,
             managerName: '鈴木 美咲',
             active: true,
             blockers: {
@@ -528,7 +528,7 @@ export const users: UsersProps = {
             },
         },
         {
-            id: 2,
+            id: 102,
             name: '鈴木 美咲',
             email: 'manager@punchlog.test',
             role: 'manager',
@@ -548,26 +548,26 @@ export const assignments: AssignmentsProps = {
     currentMonth: '2026-08',
     users: [
         {
-            id: 4,
+            id: 104,
             name: '伊藤 翔',
             assignments: [],
         },
         {
-            id: 1,
+            id: 101,
             name: '佐藤 健一',
             assignments: [],
         },
         {
-            id: 5,
+            id: 105,
             name: '渡辺 結衣',
             assignments: [],
         },
         {
-            id: 3,
+            id: 103,
             name: '田中 大輔',
             assignments: [
                 {
-                    id: 1,
+                    id: 201,
                     clientName: 'テック商事',
                     startsOn: '2026-04-01',
                     endsOn: null,
@@ -577,7 +577,7 @@ export const assignments: AssignmentsProps = {
             ],
         },
         {
-            id: 2,
+            id: 102,
             name: '鈴木 美咲',
             assignments: [],
         },
