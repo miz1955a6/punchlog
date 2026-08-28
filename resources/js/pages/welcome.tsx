@@ -15,9 +15,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { dashboard, login } from '@/routes';
-import type { Auth } from '@/types/auth';
+import type { User } from '@/types/auth';
 
 const REPOSITORY_URL = 'https://github.com/miz1955a6/punchlog';
+const DOCS_URL = `${REPOSITORY_URL}/tree/main/docs`;
 
 const features = [
     {
@@ -106,24 +107,33 @@ const stack = [
     'PHPStan level 8',
 ];
 
+// width / height は実寸。遅延読み込みで下のセクションが跳ねないように必ず持たせる
 const screenshots = [
     {
         src: '/screenshots/dashboard.jpg',
+        width: 1412,
+        height: 840,
         alt: '打刻画面。現在の状態と押せる打刻ボタンだけを表示している',
         caption: '打刻 — 状態機械が許す打刻だけを出す',
     },
     {
         src: '/screenshots/attendance.jpg',
+        width: 1412,
+        height: 840,
         alt: '月次勤怠画面。日別の実労働・時間外・深夜が並ぶ表',
         caption: '月次勤怠 — 実労働・時間外・深夜を H:mm で表示',
     },
     {
         src: '/screenshots/alerts.jpg',
+        width: 1556,
+        height: 784,
         alt: 'アラート画面。未退勤・打刻漏れ・残業上限・精算幅の4区分',
         caption: 'アラート — 打刻からの導出値だけで検知する',
     },
     {
         src: '/screenshots/approvals.jpg',
+        width: 1467,
+        height: 838,
         alt: '承認画面。変更前と変更後の打刻を並べて表示している',
         caption: '承認 — 変更前後の差分を並べて判断する',
     },
@@ -152,7 +162,9 @@ function Section({
 }
 
 export default function Welcome() {
-    const { auth } = usePage<{ auth: Auth }>().props;
+    // 未ログインでも開ける唯一の画面なので、共有プロップの auth.user は null になる
+    // (types/auth.ts の Auth は認証後の画面向けに非 null で定義されている)
+    const { auth } = usePage<{ auth: { user: User | null } }>().props;
 
     return (
         <>
@@ -208,7 +220,7 @@ export default function Welcome() {
                             </Button>
                             <Button variant="outline" asChild>
                                 <a
-                                    href={REPOSITORY_URL}
+                                    href={DOCS_URL}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                 >
@@ -243,7 +255,7 @@ export default function Welcome() {
                             ))}
                         </div>
                         <p className="mt-4 text-xs text-muted-foreground">
-                            公開デモのため、データは誰でも変更できます。実運用ではアカウントは管理者が発行します。
+                            公開デモのため、データは誰でも変更できます。実運用を想定した社員アカウントの発行(管理者によるユーザー管理)は未実装です。
                         </p>
                     </Section>
 
@@ -254,8 +266,10 @@ export default function Welcome() {
                                     <img
                                         src={shot.src}
                                         alt={shot.alt}
+                                        width={shot.width}
+                                        height={shot.height}
                                         loading="lazy"
-                                        className="w-full rounded-lg border"
+                                        className="h-auto w-full rounded-lg border"
                                     />
                                     <figcaption className="text-sm text-muted-foreground">
                                         {shot.caption}
