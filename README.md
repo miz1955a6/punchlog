@@ -18,43 +18,43 @@
 
 出勤・退勤・休憩を1画面で完結させる。次に押せる打刻だけを出し、状態機械が許さない打刻はボタンごと出さない。
 
-![打刻画面](docs/screenshots/dashboard.jpg)
+![打刻画面](public/screenshots/dashboard.jpg)
 
 ### 月次勤怠(社員)
 
 日別の実労働・時間外・深夜を H:mm で表示する。退勤打刻のない日は労働時間を算出せず、修正申請への導線を出す。
 
-![月次勤怠画面](docs/screenshots/attendance.jpg)
+![月次勤怠画面](public/screenshots/attendance.jpg)
 
 ### 修正申請(社員)
 
 打刻を直接編集させず、申請 → 上長承認を経て反映する。承認時は対象勤務日の打刻を全置換する。
 
-![修正申請画面](docs/screenshots/corrections.jpg)
+![修正申請画面](public/screenshots/corrections.jpg)
 
 ### 承認(上長・管理者)
 
 変更前後の打刻を並べて差分を確認してから承認・差戻しする。自分自身の申請は承認できない。
 
-![承認画面](docs/screenshots/approvals.jpg)
+![承認画面](public/screenshots/approvals.jpg)
 
 ### アラート(上長・管理者)
 
 打刻・集計からの導出値だけでアラートを組み立てる。専用テーブルも通知基盤も持たない。
 
-![アラート画面](docs/screenshots/alerts.jpg)
+![アラート画面](public/screenshots/alerts.jpg)
 
 ### 月次締め(管理者)
 
 締めのブロッカー(承認待ちの申請・退勤打刻のない勤務)を提示し、解消するまで締められない。締め済みの月は打刻・申請・承認をすべて拒否する。
 
-![月次締め画面](docs/screenshots/closings.jpg)
+![月次締め画面](public/screenshots/closings.jpg)
 
 ### アサイン管理(管理者)
 
 常駐先・期間・精算幅を登録し、客先提出用の月次勤務表CSVを出力する。契約情報のため変更は監査ログに残す。
 
-![アサイン管理画面](docs/screenshots/assignments.jpg)
+![アサイン管理画面](public/screenshots/assignments.jpg)
 
 ## 機能
 
