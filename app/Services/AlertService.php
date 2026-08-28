@@ -3,12 +3,16 @@
 namespace App\Services;
 
 use App\Domain\Attendance\BusinessDays;
+use App\Domain\Attendance\MonthlyAttendance;
 use App\Domain\Attendance\WorkDate;
 use App\Enums\PunchType;
+use App\Exceptions\MissingHolidayCalendar;
 use App\Models\Assignment;
+use App\Models\Closing;
 use App\Models\Punch;
 use App\Models\User;
 use App\Support\YearMonth;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +32,7 @@ class AlertService
      *     incomplete: array<int, array{userName: string, workDate: string}>,
      *     overtime: array<int, array{userName: string, overtimeMinutes: int, limitMinutes: int, level: string}>,
      *     settlement: array<int, array{userName: string, clientName: string, actualMinutes: int, projectedMinutes: int|null, minMinutes: int|null, maxMinutes: int|null, status: string}>,
+     *     calendarError: string|null,
      * }
      */
     public function forViewer(User $viewer): array
@@ -35,33 +40,55 @@ class AlertService
         $month = YearMonth::current();
         $today = WorkDate::of(Carbon::now());
 
-        $active = $this->scopedUsers($viewer, includeDeactivated: false);
-        $all = $this->scopedUsers($viewer, includeDeactivated: true);
+        $all = $this->scopedUsers($viewer);
+        $active = $all->filter(fn (User $user) => $user->isActive())->values();
+
+        // 月次集計はユーザーあたり 1 回だけ回す。残業ウォッチと精算幅ウォッチで
+        // 別々に呼ぶと人数分の集計が二重に走る。
+        $monthly = [];
+        $attendance = function (User $user) use (&$monthly, $month): MonthlyAttendance {
+            return $monthly[$user->id] ??= $this->calculator->forMonth($user, $month);
+        };
+
+        $missing = [];
+        $settlement = [];
+        $calendarError = null;
+
+        try {
+            $missing = $this->missingPunches($active, $month, $today);
+            $settlement = $this->settlementWatch($active, $month, $today, $attendance);
+        } catch (MissingHolidayCalendar $exception) {
+            // 営業日が確定できない年。ページ全体を 500 にせず該当セクションだけ止める
+            $calendarError = "{$exception->year}年の祝日が未登録のため、打刻漏れと精算幅の集計を停止しています。";
+        }
 
         return [
-            'missing' => $this->missingPunches($active, $month, $today),
+            'missing' => $missing,
             'incomplete' => $this->incompleteSessions($all),
-            'overtime' => $this->overtimeWatch($active, $month),
-            'settlement' => $this->settlementWatch($active, $month, $today),
+            'overtime' => $this->overtimeWatch($active, $attendance),
+            'settlement' => $settlement,
+            'calendarError' => $calendarError,
         ];
     }
 
     /**
      * @return Collection<int, User>
      */
-    private function scopedUsers(User $viewer, bool $includeDeactivated): Collection
+    private function scopedUsers(User $viewer): Collection
     {
         return User::query()
             ->when(! $viewer->isAdmin(), fn ($query) => $query->where('manager_id', $viewer->id))
-            ->when(! $includeDeactivated, fn ($query) => $query->active())
             ->with('assignments')
             ->orderBy('name')
             ->get();
     }
 
     /**
-     * 打刻漏れ: 当月の経過営業日 (今日を除く) のうち出勤打刻のない日。
+     * 打刻漏れ: 経過営業日 (今日を除く) のうち出勤打刻のない日。
      * 母集団は在籍中かつ入社日 (作成日) 以降 (ADR-0008)。
+     *
+     * 締め作業は翌月頭に行うため、未締めの前月も対象に含める。当月しか見ないと
+     * 締めのブロッカーになる前月の打刻漏れがどの画面にも出ない。
      *
      * @param  Collection<int, User>  $users
      * @return array<int, array{userName: string, dates: array<int, string>}>
@@ -72,7 +99,14 @@ class AlertService
             return [];
         }
 
-        $elapsed = BusinessDays::elapsedInMonth($month, $today);
+        $previous = CarbonImmutable::parse("{$month}-01")->subMonth()->format('Y-m');
+        $elapsed = Closing::isMonthClosed($previous)
+            ? BusinessDays::elapsedInMonth($month, $today)
+            : [
+                ...BusinessDays::elapsedInMonth($previous, $today),
+                ...BusinessDays::elapsedInMonth($month, $today),
+            ];
+
         if ($elapsed === []) {
             return [];
         }
@@ -153,9 +187,10 @@ class AlertService
      * 残業上限接近: 当月の法定外 (丸め前の実時間) が閾値以上のユーザー。
      *
      * @param  Collection<int, User>  $users
+     * @param  callable(User): MonthlyAttendance  $attendance
      * @return array<int, array{userName: string, overtimeMinutes: int, limitMinutes: int, level: string}>
      */
-    private function overtimeWatch(Collection $users, string $month): array
+    private function overtimeWatch(Collection $users, callable $attendance): array
     {
         $limit = (int) config('attendance.overtime_limit.monthly_minutes');
         $caution = (float) config('attendance.overtime_limit.caution_ratio');
@@ -163,7 +198,7 @@ class AlertService
 
         $rows = [];
         foreach ($users as $user) {
-            $overtime = $this->calculator->forMonth($user, $month)->overtimeMinutes;
+            $overtime = $attendance($user)->overtimeMinutes;
             $ratio = $limit > 0 ? $overtime / $limit : 0;
 
             if ($ratio >= $caution) {
@@ -183,18 +218,25 @@ class AlertService
 
     /**
      * 精算幅ウォッチ (ADR-0007): 当月の見込み稼働が精算幅を外れる見込みの
-     * アサインを検知する。見込み = 実績 ÷ 経過営業日 × 営業日。
+     * アサインを検知する。月内に複数のアサインがある場合は 1 件ずつ報告する。
      *
-     * 営業日はアサイン期間で切り出す。月中で開始・終了するアサインを月全体の
-     * 営業日で割ると、稼働のない日を分母に含めて見込みが過少になるため。
-     * 月内に複数のアサインがある場合は 1 件ずつ報告する。
+     * 見込み = 実績 + 1営業日あたりの実績 × 残りの営業日。営業日はアサイン期間で
+     * 切り出す (月中で開始・終了するアサインを月全体の営業日で割ると、稼働のない
+     * 日を分母に含めて見込みが過少になる)。1営業日あたりの実績は営業日の稼働だけ
+     * から求める (休日出勤を分子に入れると分母と噛み合わず見込みが水増しされる)。
+     *
+     * 精算幅は月額契約の値なので、期間が月の一部しかないアサインでは営業日数の
+     * 比率で日割りしてから突き合わせる。日割りしないと、フル稼働していても
+     * 月中開始のアサインが常に「下限割れ見込み」になる。
      *
      * @param  Collection<int, User>  $users
+     * @param  callable(User): MonthlyAttendance  $attendance
      * @return array<int, array{userName: string, clientName: string, actualMinutes: int, projectedMinutes: int|null, minMinutes: int|null, maxMinutes: int|null, status: string}>
      */
-    private function settlementWatch(Collection $users, string $month, string $today): array
+    private function settlementWatch(Collection $users, string $month, string $today, callable $attendance): array
     {
         $businessDays = BusinessDays::inMonth($month);
+        $monthDayCount = count($businessDays);
 
         $rows = [];
         foreach ($users as $user) {
@@ -207,7 +249,7 @@ class AlertService
                 continue;
             }
 
-            $days = $this->calculator->forMonth($user, $month)->days;
+            $days = $attendance($user)->days;
 
             foreach ($assignments as $assignment) {
                 $periodDays = array_filter(
@@ -220,16 +262,27 @@ class AlertService
                 );
 
                 // 請求ビュー: アサイン期間内の勤務日の実労働 (ADR-0007)
-                $actual = (int) $days
-                    ->filter(fn ($day) => $assignment->coversDay($day->workDate))
+                $worked = $days->filter(fn ($day) => $assignment->coversDay($day->workDate));
+                $actual = (int) $worked->sum('actualMinutes');
+                // 確定済み (今日より前の営業日) の実績。ここからの平均で残りを見込む
+                $completed = (int) $worked
+                    ->filter(fn ($day) => in_array($day->workDate, $elapsedDays, true))
+                    ->sum('actualMinutes');
+                // 休日出勤は営業日の平均に混ぜず、そのまま見込みに加算する
+                $offDays = (int) $worked
+                    ->filter(fn ($day) => ! in_array($day->workDate, $periodDays, true))
                     ->sum('actualMinutes');
 
                 $projected = $elapsedDays !== []
-                    ? (int) round($actual / count($elapsedDays) * count($periodDays))
+                    ? (int) round(
+                        $completed + $offDays
+                        + $completed / count($elapsedDays) * (count($periodDays) - count($elapsedDays))
+                    )
                     : null;
 
-                $minMinutes = $assignment->settlement_min_hours !== null ? $assignment->settlement_min_hours * 60 : null;
-                $maxMinutes = $assignment->settlement_max_hours !== null ? $assignment->settlement_max_hours * 60 : null;
+                $coverage = $monthDayCount > 0 ? count($periodDays) / $monthDayCount : 0.0;
+                $minMinutes = $this->proratedMinutes($assignment->settlement_min_hours, $coverage);
+                $maxMinutes = $this->proratedMinutes($assignment->settlement_max_hours, $coverage);
 
                 $status = 'ok';
                 if ($projected !== null && $minMinutes !== null && $projected < $minMinutes) {
@@ -251,5 +304,10 @@ class AlertService
         }
 
         return $rows;
+    }
+
+    private function proratedMinutes(?int $hours, float $coverage): ?int
+    {
+        return $hours === null ? null : (int) round($hours * 60 * $coverage);
     }
 }

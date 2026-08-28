@@ -26,6 +26,8 @@ class AssignmentService
         $this->ensureSettlementRange($attributes);
 
         return DB::transaction(function () use ($admin, $attributes): Assignment {
+            $this->lockAssignmentsOf($attributes['user_id']);
+
             $assignment = $this->guardDomainRules(
                 fn () => Assignment::query()->create($attributes),
             );
@@ -53,6 +55,8 @@ class AssignmentService
         ]);
 
         return DB::transaction(function () use ($admin, $assignment, $attributes): Assignment {
+            $this->lockAssignmentsOf($assignment->user_id);
+
             $before = $assignment->only(array_keys($attributes));
 
             $this->guardDomainRules(function () use ($assignment, $attributes): Assignment {
@@ -79,6 +83,16 @@ class AssignmentService
             'auditable_id' => $assignment->id,
             'after' => ['year_month' => $yearMonth, 'rows' => $rowCount],
         ]);
+    }
+
+    /**
+     * 期間重複の検証は SELECT → 判定 → INSERT で、DB の EXCLUDE 制約は
+     * PostgreSQL にしかない。同じ社員へのアサインを同時に登録すると両方通るため、
+     * 社員行をロックして 1 社員あたりの書き込みを直列化する。
+     */
+    private function lockAssignmentsOf(int $userId): void
+    {
+        User::query()->whereKey($userId)->lockForUpdate()->first();
     }
 
     /**

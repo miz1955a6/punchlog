@@ -1,7 +1,9 @@
 <?php
 
 use App\Domain\Attendance\BusinessDays;
+use App\Exceptions\MissingHolidayCalendar;
 use App\Models\Assignment;
+use App\Models\Closing;
 use App\Models\User;
 use App\Services\AlertService;
 use Illuminate\Support\Carbon;
@@ -54,6 +56,29 @@ test('打刻漏れ: 入社日より前の営業日は対象外', function () {
     expect($row['dates'])->toBe(['2026-08-25']);
 });
 
+test('打刻漏れ: 未締めの前月の漏れも報告される (締めのブロッカー)', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '前月漏れ', 'created_at' => jst('2026-07-01 09:00')]);
+
+    $missing = alertService()->forViewer($admin)['missing'];
+    $row = collect($missing)->firstWhere('userName', '前月漏れ');
+
+    expect($row['dates'])->toContain('2026-07-01')
+        ->and($row['dates'])->not->toContain('2026-07-20'); // 海の日
+});
+
+test('打刻漏れ: 締め済みの前月は対象外', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '締め済み', 'created_at' => jst('2026-07-01 09:00')]);
+    Closing::factory()->create(['year_month' => '2026-07']);
+
+    $missing = alertService()->forViewer($admin)['missing'];
+    $row = collect($missing)->firstWhere('userName', '締め済み');
+
+    expect(collect($row['dates'])->filter(fn (string $date) => str_starts_with($date, '2026-07')))
+        ->toBeEmpty();
+});
+
 test('打刻漏れ: 無効化ユーザーは対象外', function () {
     $admin = User::factory()->admin()->create();
     User::factory()->deactivated()->create(['name' => '退職者', 'created_at' => jst('2026-07-01 09:00')]);
@@ -79,7 +104,22 @@ test('未退勤: 全期間の退勤なし勤務が報告され、無効化ユー
 
 test('営業日判定: 祝日が未設定の年は例外になる (誤警報の抑止)', function () {
     BusinessDays::isBusinessDay('2099-08-25');
-})->throws(InvalidArgumentException::class, 'attendance.holidays.2099');
+})->throws(MissingHolidayCalendar::class, 'attendance.holidays.2099');
+
+test('祝日未登録の年でもアラート画面は落ちず、該当セクションだけ止まる', function () {
+    Carbon::setTestNow(jst('2028-01-05 12:00'));
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '打刻忘れ']);
+    punchDay($user, '2028-01-04', '09:00', null);
+
+    $alerts = alertService()->forViewer($admin);
+
+    // 営業日が確定できない = 打刻漏れと精算幅は出せないが、画面ごと落とさない
+    expect($alerts['calendarError'])->toContain('2028年')
+        ->and($alerts['missing'])->toBe([])
+        ->and($alerts['settlement'])->toBe([])
+        ->and(collect($alerts['incomplete'])->pluck('userName')->all())->toContain('打刻忘れ');
+});
 
 test('未退勤: 勤務中 (最終打刻が閾値内) のセッションは報告されない', function () {
     $admin = User::factory()->admin()->create();
@@ -208,7 +248,7 @@ test('精算幅ウォッチ: 月中開始のアサインはアサイン期間の
     Assignment::factory()->create([
         'user_id' => $user->id, 'client_name' => 'D社',
         'starts_on' => '2026-08-17', 'ends_on' => null,
-        'settlement_min_hours' => 40, 'settlement_max_hours' => 80,
+        'settlement_min_hours' => 140, 'settlement_max_hours' => 180,
     ]);
 
     $periodDays = array_values(array_filter(
@@ -224,7 +264,36 @@ test('精算幅ウォッチ: 月中開始のアサインはアサイン期間の
 
     // 月全体の営業日で割ると見込みが過少になる。分母はアサイン期間で切り出す
     expect($row['actualMinutes'])->toBe(480 * count($elapsed))
-        ->and($row['projectedMinutes'])->toBe(480 * count($periodDays));
+        ->and($row['projectedMinutes'])->toBe(480 * count($periodDays))
+        // 精算幅は月額契約なので営業日数比で日割りする。日割りしないと
+        // フル稼働でも月中開始が常に「下限割れ見込み」になる
+        ->and($row['minMinutes'])->toBe((int) round(140 * 60 * count($periodDays) / 20))
+        ->and($row['status'])->toBe('ok');
+});
+
+test('精算幅ウォッチ: 休日出勤で見込みが水増しされない', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create(['name' => '休日出勤']);
+    Assignment::factory()->create([
+        'user_id' => $user->id, 'client_name' => 'F社',
+        'starts_on' => '2026-08-01', 'ends_on' => null,
+        'settlement_min_hours' => 100, 'settlement_max_hours' => 300,
+    ]);
+
+    $elapsed = BusinessDays::elapsedInMonth('2026-08', '2026-08-26'); // 17日
+    foreach ($elapsed as $date) {
+        punchDay($user, $date, '09:00', '18:00', [['12:00', '13:00']]);
+    }
+    foreach (['2026-08-08', '2026-08-09'] as $date) { // 土日
+        punchDay($user, $date, '09:00', '18:00', [['12:00', '13:00']]);
+    }
+
+    $row = collect(alertService()->forViewer($admin)['settlement'])->firstWhere('clientName', 'F社');
+
+    // 休日出勤は営業日の平均 (480分/日) に混ぜず、実績としてそのまま加算する。
+    // 混ぜると 1営業日あたりが 536分に膨らみ、残り営業日の見込みが水増しされる
+    $remaining = 20 - count($elapsed);
+    expect($row['projectedMinutes'])->toBe(480 * count($elapsed) + 480 * 2 + 480 * $remaining);
 });
 
 test('精算幅ウォッチ: アサイン開始日当日の勤務が実績に含まれる', function () {

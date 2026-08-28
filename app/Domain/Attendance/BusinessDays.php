@@ -2,6 +2,7 @@
 
 namespace App\Domain\Attendance;
 
+use App\Exceptions\MissingHolidayCalendar;
 use Carbon\CarbonImmutable;
 
 /**
@@ -21,7 +22,7 @@ final class BusinessDays
         $holidays = config('attendance.holidays.'.$day->year);
         if (! is_array($holidays)) {
             // 黙って「祝日なし」にすると翌年1月から誤警報が出る (要年次更新)
-            throw new \InvalidArgumentException("attendance.holidays.{$day->year} is not configured.");
+            throw new MissingHolidayCalendar($day->year);
         }
         $companyHolidays = (array) config('attendance.company_holidays', []);
 

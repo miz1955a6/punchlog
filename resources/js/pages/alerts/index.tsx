@@ -1,4 +1,5 @@
 import { Head } from '@inertiajs/react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatMd, minutesToHmm } from '@/lib/attendance';
@@ -22,6 +23,8 @@ type AlertsProps = {
         maxMinutes: number | null;
         status: 'ok' | 'below' | 'above';
     }[];
+    /** 営業日が確定できず一部の集計を停止しているときの説明 */
+    calendarError: string | null;
 };
 
 const levelStyles = {
@@ -83,12 +86,19 @@ export default function Alerts({
     incomplete,
     overtime,
     settlement,
+    calendarError,
 }: AlertsProps) {
     return (
         <>
             <Head title="アラート" />
             <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-4">
                 <h1 className="text-xl font-semibold">アラート</h1>
+
+                {calendarError && (
+                    <Alert variant="destructive">
+                        <AlertDescription>{calendarError}</AlertDescription>
+                    </Alert>
+                )}
 
                 <Section
                     title="未退勤の勤務"

@@ -91,7 +91,8 @@ class AssignmentController extends Controller
     }
 
     /**
-     * 客先提出用の月次勤務表CSV (F-11)。アサイン期間内の勤務日のみを出力する。
+     * 客先提出用の月次勤務表CSV (F-11)。アサイン期間内の日をすべて出力する。
+     * 打刻のある日だけを出すと欠勤・有給の日が行ごと消え、客先が日数を突合できない。
      */
     public function report(
         Request $request,
@@ -107,33 +108,46 @@ class AssignmentController extends Controller
         $month = $validated['month'];
 
         $user = $assignment->user()->firstOrFail();
-        $days = $calculator->forMonth($user, $month)->days
-            ->filter(fn (DailyAttendance $day) => $assignment->coversDate(
-                CarbonImmutable::parse($day->workDate, (string) config('attendance.timezone')),
-            ));
+        $worked = $calculator->forMonth($user, $month)->days
+            ->keyBy(fn (DailyAttendance $day) => $day->workDate);
 
         $rows = [['日付', '曜日', '出勤', '退勤', '休憩', '実働', '勤務場所', '備考']];
         $weekdays = ['日', '月', '火', '水', '木', '金', '土'];
         $totalMinutes = 0;
+        $dayCount = 0;
 
-        foreach ($days as $day) {
-            $date = CarbonImmutable::parse($day->workDate);
+        $cursor = CarbonImmutable::parse("{$month}-01", (string) config('attendance.timezone'));
+        for ($end = $cursor->endOfMonth(); $cursor->lte($end); $cursor = $cursor->addDay()) {
+            $date = $cursor->toDateString();
+            if (! $assignment->coversDay($date)) {
+                continue;
+            }
+
+            $dayCount++;
+            $day = $worked->get($date);
+
+            if ($day === null) {
+                $rows[] = [$date, $weekdays[$cursor->dayOfWeek], '', '', '', '', '', ''];
+
+                continue;
+            }
+
             $totalMinutes += $day->actualMinutes;
             $rows[] = [
-                $day->workDate,
-                $weekdays[$date->dayOfWeek],
+                $date,
+                $weekdays[$cursor->dayOfWeek],
                 $day->clockInAt?->format('H:i') ?? '',
                 $day->incomplete ? '' : ($day->clockOutAt?->format('H:i') ?? ''),
                 $day->incomplete ? '' : $this->hmm($day->breakMinutes),
                 $day->incomplete ? '' : $this->hmm($day->actualMinutes),
-                $day->workLocation->value,
+                $day->workLocation->label(),
                 $day->incomplete ? '退勤打刻なし' : '',
             ];
         }
 
         $rows[] = ['合計', '', '', '', '', $this->hmm($totalMinutes), '', ''];
 
-        $service->auditWorkReportExport($admin, $assignment, $month, $days->count());
+        $service->auditWorkReportExport($admin, $assignment, $month, $dayCount);
 
         return response(Csv::build($rows), 200, [
             'Content-Type' => 'text/csv; charset=UTF-8',

@@ -169,7 +169,7 @@ test('勤務表CSV: アサイン期間内の勤務のみが出力され監査さ
 
     $response->assertOk()->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
     expect(str_starts_with($content, "\u{FEFF}"))->toBeTrue()
-        ->and($content)->toContain('"2026-08-12","水","09:00","18:15","1:00","8:15","client"')
+        ->and($content)->toContain('"2026-08-12","水","09:00","18:15","1:00","8:15","客先"')
         ->and($content)->not->toContain('2026-08-05')
         ->and($content)->toContain('"合計","","","","","8:15"')
         ->and(AuditLog::query()->where('action', 'work_report.exported')->count())->toBe(1);
@@ -187,7 +187,24 @@ test('勤務表CSV: 未退勤日は実働空欄+備考つきで出力される',
         ->get(route('admin.assignments.report', ['assignment' => $assignment, 'month' => '2026-08']))
         ->getContent();
 
-    expect($content)->toContain('"2026-08-12","水","09:00","","","","office","退勤打刻なし"');
+    expect($content)->toContain('"2026-08-12","水","09:00","","","","社内","退勤打刻なし"');
+});
+
+test('勤務表CSV: 打刻のない日も行として出力される (客先が日数を突合できる)', function () {
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+    $assignment = Assignment::factory()->create([
+        'user_id' => $user->id, 'starts_on' => '2026-08-10', 'ends_on' => '2026-08-12',
+    ]);
+    punchDay($user, '2026-08-12', '09:00', '18:00', [['12:00', '13:00']]);
+
+    $content = $this->actingAs($admin)
+        ->get(route('admin.assignments.report', ['assignment' => $assignment, 'month' => '2026-08']))
+        ->getContent();
+
+    expect($content)->toContain('"2026-08-10","月","","","","","",""')
+        ->and($content)->toContain('"2026-08-11","火","","","","","",""')
+        ->and($content)->toContain('"2026-08-12","水","09:00","18:00"');
 });
 
 test('勤務表CSV: month 不正は422・管理者以外は403', function () {

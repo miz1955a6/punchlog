@@ -63,8 +63,8 @@ const emptyForm = (month: string): FormState => ({
     clientName: '',
     startsOn: `${month}-01`,
     endsOn: '',
-    minHours: '140',
-    maxHours: '180',
+    minHours: '',
+    maxHours: '',
 });
 
 export default function Assignments({ users, currentMonth }: AssignmentsProps) {
@@ -76,6 +76,8 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
     // ダイアログ内で出すエラー。ページの errors は次のリクエストまで残るため、
     // 開き直したときに前回の失敗が再表示されないよう自前で持つ。
     const [formError, setFormError] = useState<string | null>(null);
+    // 勤務表を客先に出すのは月末〜翌月初なので、当月固定にはしない
+    const [reportMonth, setReportMonth] = useState(currentMonth);
 
     const patch = (changes: Partial<FormState>) =>
         setForm((prev) => ({ ...prev, ...changes }));
@@ -167,17 +169,34 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
         <>
             <Head title="アサイン管理" />
             <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 p-4">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <h1 className="text-xl font-semibold">アサイン管理</h1>
-                    <Button
-                        onClick={() => {
-                            setForm(emptyForm(currentMonth));
-                            setFormError(null);
-                            setCreating(true);
-                        }}
-                    >
-                        <Plus className="size-4" /> 新規アサイン
-                    </Button>
+                    <div className="flex items-center gap-2">
+                        <Label
+                            htmlFor="report-month"
+                            className="text-sm text-muted-foreground"
+                        >
+                            勤務表の対象月
+                        </Label>
+                        <Input
+                            id="report-month"
+                            type="month"
+                            className="w-40"
+                            value={reportMonth}
+                            onChange={(event) =>
+                                setReportMonth(event.target.value)
+                            }
+                        />
+                        <Button
+                            onClick={() => {
+                                setForm(emptyForm(currentMonth));
+                                setFormError(null);
+                                setCreating(true);
+                            }}
+                        >
+                            <Plus className="size-4" /> 新規アサイン
+                        </Button>
+                    </div>
                 </div>
 
                 {errors.month && (
@@ -262,7 +281,7 @@ export default function Assignments({ users, currentMonth }: AssignmentsProps) {
                                                                 },
                                                                 {
                                                                     query: {
-                                                                        month: currentMonth,
+                                                                        month: reportMonth,
                                                                     },
                                                                 },
                                                             ).url

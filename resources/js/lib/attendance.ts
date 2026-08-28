@@ -14,7 +14,7 @@ export type PunchRow = {
 export type AttendanceDay = {
     date: string;
     weekday: number;
-    workLocation: WorkLocation | null;
+    workLocation: WorkLocation;
     clockIn: string | null;
     clockOut: string | null;
     breakMinutes: number;
