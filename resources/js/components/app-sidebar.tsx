@@ -7,6 +7,7 @@ import {
     FilePen,
     Lock,
     TriangleAlert,
+    UserCog,
     Users,
 } from 'lucide-react';
 import AppLogo from '@/components/app-logo';
@@ -29,6 +30,7 @@ import { index as alertsIndex } from '@/routes/alerts';
 import { index as approvalsIndex } from '@/routes/approvals';
 import { index as attendanceIndex } from '@/routes/attendance';
 import { index as correctionsIndex } from '@/routes/corrections';
+import { index as membersIndex } from '@/routes/members';
 import type { NavItem } from '@/types';
 
 export function AppSidebar() {
@@ -59,6 +61,11 @@ export function AppSidebar() {
                       icon: CheckSquare,
                   },
                   {
+                      title: 'メンバー',
+                      href: membersIndex(),
+                      icon: Users,
+                  },
+                  {
                       title: 'アラート',
                       href: alertsIndex(),
                       icon: TriangleAlert,
@@ -80,7 +87,7 @@ export function AppSidebar() {
                   {
                       title: 'ユーザー',
                       href: usersIndex(),
-                      icon: Users,
+                      icon: UserCog,
                   },
               ]
             : []),
