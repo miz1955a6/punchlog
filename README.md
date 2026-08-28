@@ -116,7 +116,7 @@
 | 認証 | Laravel Fortify(パスキー・2FA 対応) |
 | ルーティング連携 | Laravel Wayfinder(型付き TypeScript ルート自動生成) |
 | DB | PostgreSQL(ローカル開発・テストは SQLite) |
-| テスト | Pest 5 |
+| テスト | Pest 5(サーバ) / Vitest + Testing Library(フロント) |
 | 静的解析 | Larastan (PHPStan) level 8 / tsc |
 | フォーマッタ | Pint / Prettier / ESLint |
 
@@ -126,13 +126,14 @@
 
 ```bash
 composer test      # Pint (style) + PHPStan level 8 + Pest
-composer ci:check  # 上記 + ESLint + Prettier + tsc --noEmit
+composer ci:check  # 上記 + ESLint + Prettier + tsc --noEmit + Vitest
 ```
 
 - 静的解析は level 8 を、baseline や ignore なしで維持
 - 時刻計算・状態遷移などのドメインロジックはテストファーストで実装
 - 性能は非機能要件(50名 × 1年分)を実測して確認。51名・打刻52,200件で、アラート画面 6クエリ / 給与CSV 3クエリ。**クエリ本数が社員数に比例しないことを絶対値でテスト固定**している
 - CI は SQLite と **PostgreSQL の2ジョブ**で回す。部分一意インデックス・EXCLUDE 制約・CHECK 制約は SQLite では検証できず、SQL の方言差も露見しないため
+- フロントは props から先(描画)を Vitest で守る。サーバ側の Pest は `assertInertia` で props までしか見ないため、表示フォーマット・状態ごとの出し分け・**配色のコントラスト(oklch を sRGB に直して WCAG 比を計算)**をテストで固定している
 
 ## セットアップ
 

@@ -2,6 +2,7 @@ import js from '@eslint/js';
 import stylistic from '@stylistic/eslint-plugin';
 import prettier from 'eslint-config-prettier/flat';
 import importPlugin from 'eslint-plugin-import';
+import jsxA11y from 'eslint-plugin-jsx-a11y';
 import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
@@ -46,6 +47,21 @@ export default [
             react: {
                 version: 'detect',
             },
+        },
+    },
+    // アイコンだけのボタンが10箇所ある。aria-label の抜けを人力レビューに
+    // 頼らず、フォームのラベルや対話要素の役割ごと機械で止める
+    jsxA11y.flatConfigs.recommended,
+    {
+        // 認証まわりの単一目的フォームとモーダルでは、最初の入力に焦点を移すのが
+        // その画面の目的そのもの。他の画面では引き続き禁止する
+        files: [
+            'resources/js/pages/auth/**',
+            'resources/js/components/two-factor-setup-modal.tsx',
+            'resources/js/components/passkey-register.tsx',
+        ],
+        rules: {
+            'jsx-a11y/no-autofocus': 'off',
         },
     },
     {
@@ -113,7 +129,6 @@ export default [
             'public',
             'bootstrap/ssr',
             'tailwind.config.js',
-            'vite.config.ts',
             'resources/js/actions/**',
             'resources/js/components/ui/*',
             'resources/js/routes/**',

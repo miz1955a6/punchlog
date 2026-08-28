@@ -57,10 +57,13 @@ export const weekdayLabels = ['日', '月', '火', '水', '木', '金', '土'];
 
 /** 分を H:mm 表記にする (design-guidelines.md)。小数時間表記は使わない */
 export function minutesToHmm(minutes: number): string {
-    const hours = Math.floor(minutes / 60);
-    const rest = String(minutes % 60).padStart(2, '0');
+    // 符号は先頭にまとめる (絶対値で割らないと -1:-30 のような表記になる)
+    const sign = minutes < 0 ? '-' : '';
+    const absolute = Math.abs(minutes);
+    const hours = Math.floor(absolute / 60);
+    const rest = String(absolute % 60).padStart(2, '0');
 
-    return `${hours}:${rest}`;
+    return `${sign}${hours}:${rest}`;
 }
 
 /** 日付を M/D(曜) 表記にする (design-guidelines.md) */
