@@ -11,6 +11,13 @@ import {
 import type { AttendanceDay, AttendanceTotals } from '@/lib/attendance';
 import { index as attendanceIndex } from '@/routes/attendance';
 import { create as correctionsCreate } from '@/routes/corrections';
+import { attendance as membersAttendance } from '@/routes/members';
+
+type Member = {
+    id: number;
+    name: string;
+    active: boolean;
+};
 
 type AttendanceProps = {
     month: string;
@@ -18,6 +25,8 @@ type AttendanceProps = {
     nextMonth: string;
     days: AttendanceDay[];
     totals: AttendanceTotals;
+    /** メンバーの勤怠を見ているときだけ入る。自分の勤怠では null */
+    member: Member | null;
 };
 
 function rowClass(day: AttendanceDay): string {
@@ -34,29 +43,50 @@ export default function Attendance({
     nextMonth,
     days,
     totals,
+    member,
 }: AttendanceProps) {
+    // 月移動のリンク先は「自分の勤怠」と「メンバーの勤怠」で変わる
+    const monthHref = (target: string) =>
+        member
+            ? membersAttendance(
+                  { member: member.id },
+                  { query: { month: target } },
+              )
+            : attendanceIndex({ query: { month: target } });
+
     return (
         <>
-            <Head title={`勤怠 ${monthTitle(month)}`} />
+            <Head
+                title={
+                    member
+                        ? `${member.name} の勤怠 ${monthTitle(month)}`
+                        : `勤怠 ${monthTitle(month)}`
+                }
+            />
             <div className="flex flex-1 flex-col gap-4 p-4">
                 <div className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold">
+                    <h1 className="flex items-center gap-2 text-xl font-semibold">
+                        {member && (
+                            <>
+                                {member.name}
+                                {!member.active && (
+                                    <Badge variant="secondary">無効</Badge>
+                                )}
+                                <span className="text-muted-foreground">/</span>
+                            </>
+                        )}
                         {monthTitle(month)} の勤怠
                     </h1>
                     <MonthNav
-                        prevHref={attendanceIndex({
-                            query: { month: prevMonth },
-                        })}
-                        nextHref={attendanceIndex({
-                            query: { month: nextMonth },
-                        })}
+                        prevHref={monthHref(prevMonth)}
+                        nextHref={monthHref(nextMonth)}
                     />
                 </div>
 
                 {totals.incompleteCount > 0 && (
                     <Badge variant="destructive" className="w-fit">
-                        退勤打刻のない勤務が {totals.incompleteCount}{' '}
-                        件あります(修正申請で解消してください)
+                        退勤打刻のない勤務が {totals.incompleteCount} 件あります
+                        {member ? '' : '(修正申請で解消してください)'}
                     </Badge>
                 )}
 
@@ -124,17 +154,25 @@ export default function Attendance({
                                         </td>
                                         <td className="px-4 py-2 text-right font-mono tabular-nums">
                                             {day.incomplete ? (
-                                                <Link
-                                                    href={correctionsCreate({
-                                                        query: {
-                                                            date: day.date,
-                                                        },
-                                                    })}
-                                                >
+                                                member ? (
                                                     <Badge variant="destructive">
-                                                        退勤なし → 修正申請
+                                                        退勤なし
                                                     </Badge>
-                                                </Link>
+                                                ) : (
+                                                    <Link
+                                                        href={correctionsCreate(
+                                                            {
+                                                                query: {
+                                                                    date: day.date,
+                                                                },
+                                                            },
+                                                        )}
+                                                    >
+                                                        <Badge variant="destructive">
+                                                            退勤なし → 修正申請
+                                                        </Badge>
+                                                    </Link>
+                                                )
                                             ) : (
                                                 (day.clockOut ?? '—')
                                             )}

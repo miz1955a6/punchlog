@@ -132,6 +132,20 @@ class User extends Authenticatable implements PasskeyUser
         $query->whereNull('deactivated_at');
     }
 
+    /**
+     * F-02 の閲覧境界で絞る。上長は直属の部下のみ、管理者は全員 (ADR-0009)。
+     * 1件ごとの判定は UserPolicy::viewAttendance が持つ。
+     *
+     * @param  Builder<User>  $query
+     */
+    public function scopeVisibleTo(Builder $query, User $viewer): void
+    {
+        $query->when(
+            ! $viewer->isAdmin(),
+            fn (Builder $subordinates) => $subordinates->where('manager_id', $viewer->id),
+        );
+    }
+
     public function isAdmin(): bool
     {
         return $this->role === Role::Admin;

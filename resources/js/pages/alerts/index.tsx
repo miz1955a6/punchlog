@@ -1,20 +1,23 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatMd, minutesToHmm } from '@/lib/attendance';
 import { index as alertsIndex } from '@/routes/alerts';
+import { attendance as membersAttendance } from '@/routes/members';
 
 type AlertsProps = {
-    missing: { userName: string; dates: string[] }[];
-    incomplete: { userName: string; workDate: string }[];
+    missing: { userId: number; userName: string; dates: string[] }[];
+    incomplete: { userId: number; userName: string; workDate: string }[];
     overtime: {
+        userId: number;
         userName: string;
         overtimeMinutes: number;
         limitMinutes: number;
         level: 'caution' | 'warning';
     }[];
     settlement: {
+        userId: number;
         userName: string;
         clientName: string;
         actualMinutes: number;
@@ -37,6 +40,29 @@ const settlementLabels = {
     below: '下限割れ見込み',
     above: '上限超え見込み',
 } as const;
+
+/** 対象社員の勤怠へ遷移する。month はアラートが指している月に合わせる */
+function MemberLink({
+    userId,
+    name,
+    month,
+}: {
+    userId: number;
+    name: string;
+    month?: string;
+}) {
+    return (
+        <Link
+            href={membersAttendance(
+                { member: userId },
+                month ? { query: { month } } : undefined,
+            )}
+            className="underline decoration-muted-foreground/40 underline-offset-4 hover:decoration-current"
+        >
+            {name}
+        </Link>
+    );
+}
 
 const settlementStyles = {
     ok: 'bg-muted text-muted-foreground',
@@ -111,7 +137,11 @@ export default function Alerts({
                                 key={index}
                                 className="flex items-center justify-between"
                             >
-                                <span>{row.userName}</span>
+                                <MemberLink
+                                    userId={row.userId}
+                                    name={row.userName}
+                                    month={row.workDate.slice(0, 7)}
+                                />
                                 <span className="flex items-center gap-2">
                                     <span className="font-mono tabular-nums">
                                         {formatMd(row.workDate)}
@@ -133,7 +163,11 @@ export default function Alerts({
                     <ul className="flex flex-col gap-2 text-sm">
                         {missing.map((row, index) => (
                             <li key={index} className="flex flex-col gap-1">
-                                <span>{row.userName}</span>
+                                <MemberLink
+                                    userId={row.userId}
+                                    name={row.userName}
+                                    month={row.dates[0]?.slice(0, 7)}
+                                />
                                 <span className="text-muted-foreground">
                                     {row.dates
                                         .map((date) => formatMd(date))
@@ -155,7 +189,10 @@ export default function Alerts({
                                 key={index}
                                 className="flex items-center justify-between"
                             >
-                                <span>{row.userName}</span>
+                                <MemberLink
+                                    userId={row.userId}
+                                    name={row.userName}
+                                />
                                 <span className="flex items-center gap-2">
                                     <span className="font-mono tabular-nums">
                                         {minutesToHmm(row.overtimeMinutes)} /{' '}
@@ -187,7 +224,10 @@ export default function Alerts({
                                 className="flex items-center justify-between gap-2"
                             >
                                 <span>
-                                    {row.userName}
+                                    <MemberLink
+                                        userId={row.userId}
+                                        name={row.userName}
+                                    />
                                     <span className="ml-1 text-muted-foreground">
                                         ({row.clientName})
                                     </span>

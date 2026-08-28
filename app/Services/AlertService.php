@@ -28,10 +28,10 @@ class AlertService
 
     /**
      * @return array{
-     *     missing: array<int, array{userName: string, dates: array<int, string>}>,
-     *     incomplete: array<int, array{userName: string, workDate: string}>,
-     *     overtime: array<int, array{userName: string, overtimeMinutes: int, limitMinutes: int, level: string}>,
-     *     settlement: array<int, array{userName: string, clientName: string, actualMinutes: int, projectedMinutes: int|null, minMinutes: int|null, maxMinutes: int|null, status: string}>,
+     *     missing: array<int, array{userId: int, userName: string, dates: array<int, string>}>,
+     *     incomplete: array<int, array{userId: int, userName: string, workDate: string}>,
+     *     overtime: array<int, array{userId: int, userName: string, overtimeMinutes: int, limitMinutes: int, level: string}>,
+     *     settlement: array<int, array{userId: int, userName: string, clientName: string, actualMinutes: int, projectedMinutes: int|null, minMinutes: int|null, maxMinutes: int|null, status: string}>,
      *     calendarError: string|null,
      * }
      */
@@ -77,7 +77,7 @@ class AlertService
     private function scopedUsers(User $viewer): Collection
     {
         return User::query()
-            ->when(! $viewer->isAdmin(), fn ($query) => $query->where('manager_id', $viewer->id))
+            ->visibleTo($viewer)
             ->with('assignments')
             ->orderBy('name')
             ->get();
@@ -91,7 +91,7 @@ class AlertService
      * 締めのブロッカーになる前月の打刻漏れがどの画面にも出ない。
      *
      * @param  Collection<int, User>  $users
-     * @return array<int, array{userName: string, dates: array<int, string>}>
+     * @return array<int, array{userId: int, userName: string, dates: array<int, string>}>
      */
     private function missingPunches(Collection $users, string $month, string $today): array
     {
@@ -133,7 +133,7 @@ class AlertService
             ));
 
             if ($dates !== []) {
-                $rows[] = ['userName' => $user->name, 'dates' => $dates];
+                $rows[] = ['userId' => $user->id, 'userName' => $user->name, 'dates' => $dates];
             }
         }
 
@@ -156,7 +156,7 @@ class AlertService
      * ため、ここは見落とすより誤報する側に倒している。
      *
      * @param  Collection<int, User>  $users
-     * @return array<int, array{userName: string, workDate: string}>
+     * @return array<int, array{userId: int, userName: string, workDate: string}>
      */
     private function incompleteSessions(Collection $users, string $today): array
     {
@@ -184,8 +184,9 @@ class AlertService
         return DB::query()->fromSub($incomplete->toBase(), 'incomplete_days')
             ->join('users', 'users.id', '=', 'incomplete_days.user_id')
             ->orderBy('incomplete_days.work_date')
-            ->get(['users.name as user_name', 'incomplete_days.work_date'])
+            ->get(['users.id as user_id', 'users.name as user_name', 'incomplete_days.work_date'])
             ->map(fn (object $row) => [
+                'userId' => (int) $row->user_id,
                 'userName' => (string) $row->user_name,
                 'workDate' => substr((string) $row->work_date, 0, 10),
             ])
@@ -197,7 +198,7 @@ class AlertService
      *
      * @param  Collection<int, User>  $users
      * @param  callable(User): MonthlyAttendance  $attendance
-     * @return array<int, array{userName: string, overtimeMinutes: int, limitMinutes: int, level: string}>
+     * @return array<int, array{userId: int, userName: string, overtimeMinutes: int, limitMinutes: int, level: string}>
      */
     private function overtimeWatch(Collection $users, callable $attendance): array
     {
@@ -212,6 +213,7 @@ class AlertService
 
             if ($ratio >= $caution) {
                 $rows[] = [
+                    'userId' => $user->id,
                     'userName' => $user->name,
                     'overtimeMinutes' => $overtime,
                     'limitMinutes' => $limit,
@@ -240,7 +242,7 @@ class AlertService
      *
      * @param  Collection<int, User>  $users
      * @param  callable(User): MonthlyAttendance  $attendance
-     * @return array<int, array{userName: string, clientName: string, actualMinutes: int, projectedMinutes: int|null, minMinutes: int|null, maxMinutes: int|null, status: string}>
+     * @return array<int, array{userId: int, userName: string, clientName: string, actualMinutes: int, projectedMinutes: int|null, minMinutes: int|null, maxMinutes: int|null, status: string}>
      */
     private function settlementWatch(Collection $users, string $month, string $today, callable $attendance): array
     {
@@ -301,6 +303,7 @@ class AlertService
                 }
 
                 $rows[] = [
+                    'userId' => $user->id,
                     'userName' => $user->name,
                     'clientName' => $assignment->client_name,
                     'actualMinutes' => $actual,
