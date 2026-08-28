@@ -83,8 +83,11 @@ class ClosingController extends Controller
 
         // 無効化ユーザーも対象に残す (ADR-0009: 保存義務・勤務月の給与支払)
         $users = User::query()->select(['id', 'name', 'email'])->orderBy('id')->get();
+        // 打刻の取得を1クエリにまとめる (社員数に比例したクエリを出さない)
+        $summaries = $calculator->forUsers($users, $month);
+
         foreach ($users as $user) {
-            $attendance = $calculator->forMonth($user, $month);
+            $attendance = $summaries[$user->id];
             $rows[] = [
                 (string) $user->id,
                 $user->name,
