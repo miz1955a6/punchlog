@@ -66,6 +66,23 @@ test('アサイン登録: 期間重複は日本語エラー', function () {
         ->toBe('同じ社員の既存アサインと期間が重複しています。');
 });
 
+test('アサイン登録: 精算幅の下限=上限は許可される (固定時間の契約)', function () {
+    // 弾くのは「下限>上限」だけ。ミューテーションテストで、この境界に
+    // テストが無いことが分かった (`>` を `>=` にしても誰も落ちなかった)
+    $admin = User::factory()->admin()->create();
+    $user = User::factory()->create();
+
+    $this->actingAs($admin)->post(route('admin.assignments.store'), [
+        'user_id' => $user->id,
+        'client_name' => 'テック商事',
+        'starts_on' => '2026-08-01',
+        'settlement_min_hours' => 160,
+        'settlement_max_hours' => 160,
+    ])->assertSessionHasNoErrors();
+
+    expect(Assignment::query()->count())->toBe(1);
+});
+
 test('アサイン登録: 精算幅の下限>上限は拒否される', function () {
     $admin = User::factory()->admin()->create();
     $user = User::factory()->create();

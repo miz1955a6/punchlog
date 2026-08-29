@@ -92,6 +92,96 @@ jobs:
       - name: Run Tests
         run: php artisan test
 
+  # 更新の提案 (Dependabot) はマージのブロックではない。既知の脆弱性を
+  # 抱えたままマージできる状態だったので、ここで落とす。
+  #
+  # 独立したジョブにしているのは、テストの失敗と区別するため。上流に修正が
+  # 出るまでマージできなくなる場合は、--ignore / --audit-level で個別に
+  # 除外し、除外した理由をこのファイルに書く。
+  #
+  # 対象は本番に載る依存にそろえる (イメージは --no-dev でビルドする)。
+  # npm 側は vite などのビルドツールが dependencies にあるため、
+  # severity のしきい値で同等の線を引く。
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      # --locked / lockfile を直接見る。依存をインストールせずに済み、
+      # 「実際に固定されているバージョン」をそのまま監査できる
+      - name: Audit PHP dependencies
+        run: composer audit --locked --no-dev --abandoned=report
+
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high
+
+  # テストの「本数」は品質の根拠にならない。実装を書いたのと同じ主体が
+  # 書いたテストは実装の形をなぞるため、通っていても何も守っていないことがある。
+  # 実装を機械的に書き換えて、テストが落ちるかを見る。
+  #
+  # 閾値は品質目標ではなく**退行の床**。初回の実測は 81.70% で、生存 144 件の
+  # うち 80 件前後は等価変異だった (静的解析のための防御的キャストの削除、
+  # 配列引数の破壊)。絶対値を目標にすると意味のないテストを書くことになるので、
+  # 「下回らないこと」だけを見る。
+  #
+  # このゲートで捕まえられないもの:
+  # - --covered-only なので、まったくテストの無いクラスを足してもスコアは動かない
+  #   (行が変異の対象にならない)。カバレッジの退行は別に見る必要がある
+  # - 弱いテストを消すとその行の生存変異も消えるため、スコアが「上がる」
+  # - タイムアウトした変異は killed として数えられる。遅いランナーではスコアが
+  #   甘くなる。timeout-minutes を置いて、遅さ自体が見えるようにする
+  mutation:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+    # 実測 14分54秒。倍以上かかるならジョブか環境に異常がある
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          # 他のジョブは none。ミューテーションにはカバレッジが要る
+          coverage: pcov
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      # 他のジョブと同じ手順で立ち上げる。composer install だけだと
+      # APP_KEY もビルド済み資産も無く、機能テストが丸ごと落ちる
+      - name: Setup Application
+        run: composer setup
+
+      # 対象はドメインとサービス層に絞る。全体にかけると遅くて回らない
+      - name: Run mutation testing
+        run: ./vendor/bin/pest --mutate --covered-only --min=80 --path=app/Domain,app/Services
+
   # イメージは CI で一度もビルドされていなかったため、Dockerfile の破損や
   # lockfile に残った Linux 用 optional 依存の欠落が「デプロイしようとした時」に
   # しか分からなかった (lockfile の事故は2回起きている)。

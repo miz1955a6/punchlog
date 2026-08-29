@@ -226,6 +226,37 @@ test('精算幅ウォッチ: 見込みで下限割れ・上限超えが検知さ
         ->and($settlement->firstWhere('userName', '想定内')['status'])->toBe('ok');
 });
 
+test('精算幅ウォッチ: 見込みが幅にちょうど一致する日は 想定内 (割れでも超えでもない)', function () {
+    // 「下限割れ」「上限超え」なので、ちょうど一致はどちらでもない。
+    // ミューテーションテストで、この境界にテストが無いことが分かった
+    // (`<` `>` を `<=` `>=` にしても誰も落ちなかった)
+    $admin = User::factory()->admin()->create();
+    $exact = User::factory()->create(['name' => 'ちょうど']);
+
+    // 見込みは (経過営業日の実労働) / 経過営業日数 * 当月営業日数 なので、
+    // 毎日 8h ちょうど働けば 8h × 当月営業日数 に一致する。
+    // 精算幅をその値ちょうどに置き、見込みが両端に一致する状態を作る。
+    // 営業日数を直接引くのは、祝日設定が変わっても前提が崩れないようにするため
+    $hours = 8 * count(BusinessDays::inMonth('2026-08'));
+
+    Assignment::factory()->create([
+        'user_id' => $exact->id, 'client_name' => 'C社',
+        'starts_on' => '2026-08-01', 'ends_on' => null,
+        'settlement_min_hours' => $hours, 'settlement_max_hours' => $hours,
+    ]);
+
+    foreach (BusinessDays::elapsedInMonth('2026-08', '2026-08-26') as $date) {
+        punchDay($exact, $date, '09:00', '18:00', [['12:00', '13:00']]);
+    }
+
+    $row = collect(alertService()->forViewer($admin)['settlement'])
+        ->firstWhere('userName', 'ちょうど');
+
+    expect($row['projectedMinutes'])->toBe($row['maxMinutes'])
+        ->and($row['projectedMinutes'])->toBe($row['minMinutes'])
+        ->and($row['status'])->toBe('ok');
+});
+
 test('精算幅なしのアサイン・アサインなしユーザーはウォッチ対象外', function () {
     $admin = User::factory()->admin()->create();
     $user = User::factory()->create(['name' => '幅なし']);

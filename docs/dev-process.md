@@ -105,6 +105,17 @@ Haiku は使用しない(プロジェクト方針)。
 - 🔎 DB 制約(部分一意・EXCLUDE)のテストは CI の PostgreSQL ジョブで実施。**このジョブは2回仕事をした**(`pluck` の方言差、シーケンス由来の ID 揺れ)。SQLite だけならどちらも本番まで残っていた
 - 👤 **クエリや DB 制約に触る変更は、PR 前に手元でも PostgreSQL でテストを流す**(`docker compose up -d pgsql` + `DB_CONNECTION=pgsql ... php artisan test`)。SQLite では方言差と DB 制約が露見せず、CI で初めて落ちる
 - 🔎 `composer ci:check` = ESLint + Prettier + tsc + **Vitest** + `composer test`(CI が回すのはこれ)
+- 🔎 **アーキテクチャテスト**(`tests/Arch/`)。CLAUDE.md に文章で書いていた層のルールを機械化したもの。**各ルールは違反コードを置いて落ちることを確認してから採用している**
+  - **`phpunit.xml` の testsuite に入れること**。入れ忘れると `pest tests/Arch` で単体実行したときだけ通り、`composer test` にも CI にも含まれない。実際にその状態で PR を出し、レビューで指摘された
+  - 採用しなかったもの: メソッド単位の禁止(`toUse` はクラス・名前空間単位でしか解決しない)、`expect([...])` の配列形式(**ルールが適用されず素通りする**)、`toBeUsedIn` に関数名を渡す形(**素通りする**)
+  - グローバルヘルパ(`auth()` `request()`)は `toUse` では捕まらないため、`tests/Arch/HelperTest.php` でトークン列を見て塞いでいる(正規表現だと文字列・コメント中の同名に反応した)
+- 🔎 **ミューテーションテスト**(CI の別ジョブ、`app/Domain` + `app/Services`)。テストの本数は品質の根拠にならないので、実装を機械的に書き換えて落ちるかを見る
+  - 閾値 80 は**品質目標ではなく退行の床**。初回実測は 81.70%(CI では 82.08%)で、生存 144 件のうち 80 件前後は等価変異(防御的キャストの削除など)だった
+  - **このゲートで捕まえられないもの**: `--covered-only` のため、テストの無いクラスを足してもスコアは動かない / 弱いテストを消すとスコアが**上がる** / タイムアウトした変異は killed として数えられる
+  - **見るべきは種類別の内訳**、特に比較・論理演算子の反転。ここから境界条件の穴が2件見つかった
+- 🔎 **依存の脆弱性監査**(独立した `Dependency audit` ジョブ)。Dependabot は更新の提案であってマージのブロックではない
+  - テストの失敗と区別するため独立ジョブにしている。上流に修正が出るまでマージできなくなる場合は `--ignore` / `--audit-level` で個別に除外し、**除外した理由をワークフローに書く**
+  - 対象は本番に載る依存にそろえる(`composer audit --no-dev`。イメージも `--no-dev` でビルドする)
 - 🔎 **npm の依存を足したら `package-lock.json` は Linux で作り直す**。macOS で `npm install` すると Linux 用の optional 依存(`@emnapi/*` など)が落ち、Docker の `npm ci` が `Missing: ... from lock file` で失敗する(2回踏んだ)
 
   ```bash
