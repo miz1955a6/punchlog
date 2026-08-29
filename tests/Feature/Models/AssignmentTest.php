@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-11
+ */
+
 use App\Models\Assignment;
 use Illuminate\Support\Carbon;
 

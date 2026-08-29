@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-03 F-04
+ */
+
 use App\Enums\CorrectionRequestStatus;
 use App\Enums\PunchSource;
 use App\Enums\PunchType;

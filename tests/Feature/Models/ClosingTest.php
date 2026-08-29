@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-06
+ */
+
 use App\Models\Closing;
 use App\Models\User;
 

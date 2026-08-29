@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-10
+ */
+
 use App\Domain\Attendance\BusinessDays;
 use App\Exceptions\MissingHolidayCalendar;
 use App\Models\Assignment;

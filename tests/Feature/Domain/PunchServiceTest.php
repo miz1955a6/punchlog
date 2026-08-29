@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-01
+ */
+
 use App\Enums\PunchType;
 use App\Enums\WorkLocation;
 use App\Enums\WorkSessionState;
