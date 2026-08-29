@@ -11,7 +11,6 @@
       "Bash(php artisan route:list:*)",
       "Bash(php artisan migrate:*)",
       "Bash(php artisan db:seed:*)",
-      "Bash(php artisan tinker:*)",
       "Bash(./vendor/bin/pint:*)",
       "Bash(./vendor/bin/phpstan:*)",
       "Bash(./vendor/bin/pest:*)",
@@ -27,10 +26,16 @@
       "Bash(git push --force:*)",
       "Bash(git push -f:*)",
       "Bash(git push origin main:*)",
+      "Bash(git push origin HEAD:main:*)",
       "Bash(git reset --hard:*)",
+      "Bash(git commit --amend:*)",
       "Bash(php artisan migrate:fresh:*)",
+      "Bash(php artisan migrate:reset:*)",
+      "Bash(php artisan migrate:refresh:*)",
+      "Bash(php artisan migrate:rollback:*)",
       "Bash(php artisan db:wipe:*)",
-      "Bash(gh repo edit:*)"
+      "Bash(gh repo edit:*)",
+      "Bash(gh repo delete:*)"
     ]
   },
   "hooks": {

@@ -65,26 +65,34 @@ Issue 作成 → ブランチ → 実装計画(設計ドキュメントとの整
 
 ### 承認境界(どこまでを自分の判断でやるか)
 
-上の3条件は「作業を止めて相談する」条件。こちらは**行為そのものの可否**で、別の軸。すべて 👤(機械は関与しない)。
+上の3条件は「作業を止めて相談する」条件。こちらは**行為そのものの可否**で、別の軸。
+
+**前提: これはガードレールであってセキュリティ境界ではない。** エージェントは `scripts/safe-merge.sh` 自身を書き換えられるし、**ユーザレベルの許可設定(`~/.claude/settings.json`)に `git push *` `git merge *` `git checkout *` `gh repo *` が allow で入っており、deny は0件**。したがって `git checkout main && git merge X && git push` の経路は塞げていない。private リポジトリでは branch protection も使えない(`gh api` が 403)。
+
+**防げるのは「うっかり」であって「その気になった場合」ではない。** 本当の強制点は人間のレビューだけである。
 
 | 行為 | 判断 | 機械側の裏付け |
 |---|---|---|
-| ブランチ作成・コミット・push・Issue 作成・PR 作成 | 自律 | 🔎 許可リストで allow |
-| **マージ**(レビュー済み + CI 全ジョブ pass) | 自律。結果を必ず報告する | 🔒 **`gh pr merge` は deny**。`./scripts/safe-merge.sh` だけが許可され、CI 確認とパス判定を通る |
-| **保護パスに触れる PR のマージ** | **必ず確認**(人間が手動でマージ) | 🔒 `safe-merge.sh` が拒否する |
-| `main` への直接 push、force push、履歴の書き換え | **必ず確認** | 🔒 deny |
-| データの破棄(`migrate:fresh` / `db:wipe`) | **必ず確認** | 🔒 deny |
-| リポジトリ設定の変更(公開範囲を含む) | **必ず確認** | 🔒 `gh repo edit` は deny |
+| ブランチ作成・コミット・push・Issue 作成・PR 作成 | 自律 | 👤 ユーザレベル設定の allow による(このリポジトリの設定ではない) |
+| **マージ**(レビュー済み + CI 全ジョブ pass) | 自律。結果を必ず報告する | 🔎 `gh pr merge` は deny。`./scripts/safe-merge.sh` が CI と保護パスを確かめる。**ただしスクリプト自体を書き換えられる** |
+| **保護パスに触れる PR のマージ** | **必ず確認**(人間が手動でマージ) | 🔎 同上 |
+| `main` への直接 push、force push、履歴の書き換え | **必ず確認** | 🔎 一部 deny。**`git checkout main && git merge && git push` は塞げていない**(ユーザ設定の allow) |
+| データの破棄(`migrate:fresh` / `reset` / `refresh` / `rollback` / `db:wipe`) | **必ず確認** | 🔎 deny |
+| リポジトリ設定の変更(公開範囲を含む) | **必ず確認** | 🔎 `gh repo edit` / `delete` は deny。**`gh api --method PATCH` は塞げない** |
+| 任意コード実行(`tinker --execute`) | **必ず確認** | 🔎 allow から外した(実行のたびに確認が出る) |
 | 本番デプロイ | **必ず確認** | 👤 なし |
 | 依頼に含まれていない道具・基盤の追加 | **必ず確認** | 👤 なし。「レビュー指摘を直してマージ」の依頼に対し、スクリーンショット基盤とアイコン生成器を足したことがある |
 
+**🔒 が1つも無いことに注意。** サブコマンド名を deny で列挙する方式は、`gh api` のような汎用の入口に対して原理的に無効。ここは「完全に塞いだ」と書けない領域である。
+
 ### 保護パス(エージェントが自動マージしないもの)
 
-`docs/adr/` `database/migrations/` `app/Policies/` `.github/` `.claude/` `phpstan.neon` `scripts/safe-merge.sh`
+設計判断: `docs/adr/` `database/migrations/` `app/Policies/`
+ゲート定義: `.github/` `.claude/` `phpstan.neon` `pint.json` `phpunit.xml` `composer.json` `package.json` `vitest.config.ts` `eslint.config.js` `scripts/safe-merge.sh`
 
-**`safe-merge.sh` 自身を含めている。** 含めないと、スクリプトを緩めて自分でマージできてしまう。
+**ゲートを定義するファイルを含めている。** テストの中身を空にしてもジョブの本数は変わらないため、本数チェックだけでは守れない(`phpunit.xml` の testsuite 入れ忘れで Arch テストが CI に含まれなかった事故がある)。
 
-private リポジトリのため **branch protection が使えず**(`gh api` が 403)、CODEOWNERS も単体では何も強制しない。**このラッパーが唯一の強制点**になる。
+判定は**リネーム後だけでなくリネーム前のパスも見る**。`gh pr diff --name-only` は変更後のパスしか出さないため、保護ディレクトリの外へ動かす変更を見逃す。大文字小文字も区別しない(`docs/ADR/` で回避できてしまう)。
 
 ### マージの手順
 
@@ -92,9 +100,9 @@ private リポジトリのため **branch protection が使えず**(`gh api` が
 ./scripts/safe-merge.sh <PR番号>
 ```
 
-🔒 素の `gh pr merge` は deny。ラッパーは ① チェックが未登録の状態を成功と誤認しない ② **パイプせず**終了コードで判定する ③ 保護パスに触れていたら止める。
+素の `gh pr merge` は deny。ラッパーは ① **保護パスを最初に**判定する(後ろに置くと拒否される PR でもミューテーションジョブの完走15分を待つ) ② 必要なチェックが**名前で**揃っていることを確かめる(本数だけだと、ワークフローが壊れて別のチェックが入っていても通る) ③ **パイプせず**終了コードで判定する ④ **検証したコミットだけ**をマージする(`--match-head-commit`)。
 
-**残る 👤 は2つだけ**(本番デプロイ、依頼にない道具の追加)。どちらも機械で表現しづらいため、再発する前提で扱う。
+**パイプの禁止は判定本体にも効く。** `gh pr diff | grep -q` は、grep が先に終了して SIGPIPE が起き、`pipefail` によりパイプライン全体が非0になる。`if` は偽と解釈し、**保護パスにマッチしたのにすり抜ける**。実際に再現した(status 141)。必ず変数に受けてから判定する。
 
 ## モデルの使い分け
 
