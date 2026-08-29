@@ -20,7 +20,17 @@
       "Bash(npm run types:check:*)",
       "Bash(npm run build:*)",
       "Bash(npm run dev:*)",
-      "Bash(gh pr merge:*)"
+      "Bash(./scripts/safe-merge.sh:*)"
+    ],
+    "deny": [
+      "Bash(gh pr merge:*)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push origin main:*)",
+      "Bash(git reset --hard:*)",
+      "Bash(php artisan migrate:fresh:*)",
+      "Bash(php artisan db:wipe:*)",
+      "Bash(gh repo edit:*)"
     ]
   },
   "hooks": {
