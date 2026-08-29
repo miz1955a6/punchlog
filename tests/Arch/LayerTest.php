@@ -13,6 +13,12 @@
  * - `->not->toUse(['Illuminate\Http\Request::user'])` — メソッド単位は解決されない
  * - `->expect(['App\Domain', 'App\Services'])` — **expect の配列形式はルールが適用されない**
  *   (同じ違反を単一名前空間で書くと落ちるのに、配列にすると通る)
+ *
+ * **守備範囲**: 禁じているのは下に列挙したものだけ。`Facades\DB` `Facades\Log`
+ * `Illuminate\Database\Eloquent` は許している (ドメイン層が Punch モデルを扱うため)。
+ * グローバルヘルパ (`auth()` `request()`) はクラス参照ではないので `toUse` では
+ * 捕まらない。`expect([...])->not->toBeUsedIn(...)` も試したが**素通りした**ため、
+ * ソースを直接見る `HelperTest` で塞いでいる。
  */
 arch('ドメイン層は HTTP とサービス層に依存しない')
     ->expect('App\Domain')

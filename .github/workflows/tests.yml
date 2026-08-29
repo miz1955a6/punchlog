@@ -38,13 +38,6 @@ jobs:
       - name: Run CI Checks
         run: composer ci:check
 
-      # 更新の提案 (Dependabot) はマージのブロックではない。既知の脆弱性を
-      # 抱えたままマージできる状態だったので、ここで落とす
-      - name: Audit dependencies
-        run: |
-          composer audit --abandoned=report
-          npm audit --audit-level=high
-
   # 本番と同じ PostgreSQL でテストする。部分一意インデックス・EXCLUDE 制約・
   # CHECK 制約は SQLite では検証できず、SQL の方言差も SQLite では露見しない。
   pgsql:
@@ -99,6 +92,40 @@ jobs:
       - name: Run Tests
         run: php artisan test
 
+  # 更新の提案 (Dependabot) はマージのブロックではない。既知の脆弱性を
+  # 抱えたままマージできる状態だったので、ここで落とす。
+  #
+  # 独立したジョブにしているのは、テストの失敗と区別するため。上流に修正が
+  # 出るまでマージできなくなる場合は、--ignore / --audit-level で個別に
+  # 除外し、除外した理由をこのファイルに書く。
+  #
+  # 対象は本番に載る依存にそろえる (イメージは --no-dev でビルドする)。
+  # npm 側は vite などのビルドツールが dependencies にあるため、
+  # severity のしきい値で同等の線を引く。
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          coverage: none
+
+      - name: Audit PHP dependencies
+        run: composer audit --no-dev --abandoned=report
+
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=high
+
   # テストの「本数」は品質の根拠にならない。実装を書いたのと同じ主体が
   # 書いたテストは実装の形をなぞるため、通っていても何も守っていないことがある。
   # 実装を機械的に書き換えて、テストが落ちるかを見る。
@@ -107,9 +134,18 @@ jobs:
   # うち 80 件前後は等価変異だった (静的解析のための防御的キャストの削除、
   # 配列引数の破壊)。絶対値を目標にすると意味のないテストを書くことになるので、
   # 「下回らないこと」だけを見る。
+  #
+  # このゲートで捕まえられないもの:
+  # - --covered-only なので、まったくテストの無いクラスを足してもスコアは動かない
+  #   (行が変異の対象にならない)。カバレッジの退行は別に見る必要がある
+  # - 弱いテストを消すとその行の生存変異も消えるため、スコアが「上がる」
+  # - タイムアウトした変異は killed として数えられる。遅いランナーではスコアが
+  #   甘くなる。timeout-minutes を置いて、遅さ自体が見えるようにする
   mutation:
     name: Mutation testing
     runs-on: ubuntu-latest
+    # 実測 14分54秒。倍以上かかるならジョブか環境に異常がある
+    timeout-minutes: 35
 
     steps:
       - name: Checkout code

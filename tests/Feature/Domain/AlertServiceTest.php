@@ -233,12 +233,16 @@ test('精算幅ウォッチ: 見込みが幅にちょうど一致する日は �
     $admin = User::factory()->admin()->create();
     $exact = User::factory()->create(['name' => 'ちょうど']);
 
-    // 経過営業日17日 × 8h = 8160分 → 見込み 8160/17*20 = 9600分 = 160h。
-    // 下限・上限とも 160h に置き、見込みが両端にちょうど一致する状態を作る
+    // 見込みは (経過営業日の実労働) / 経過営業日数 * 当月営業日数 なので、
+    // 毎日 8h ちょうど働けば 8h × 当月営業日数 に一致する。
+    // 精算幅をその値ちょうどに置き、見込みが両端に一致する状態を作る。
+    // 営業日数を直接引くのは、祝日設定が変わっても前提が崩れないようにするため
+    $hours = 8 * count(BusinessDays::inMonth('2026-08'));
+
     Assignment::factory()->create([
         'user_id' => $exact->id, 'client_name' => 'C社',
         'starts_on' => '2026-08-01', 'ends_on' => null,
-        'settlement_min_hours' => 160, 'settlement_max_hours' => 160,
+        'settlement_min_hours' => $hours, 'settlement_max_hours' => $hours,
     ]);
 
     foreach (BusinessDays::elapsedInMonth('2026-08', '2026-08-26') as $date) {
