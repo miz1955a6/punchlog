@@ -38,6 +38,13 @@ jobs:
       - name: Run CI Checks
         run: composer ci:check
 
+      # 更新の提案 (Dependabot) はマージのブロックではない。既知の脆弱性を
+      # 抱えたままマージできる状態だったので、ここで落とす
+      - name: Audit dependencies
+        run: |
+          composer audit --abandoned=report
+          npm audit --audit-level=high
+
   # 本番と同じ PostgreSQL でテストする。部分一意インデックス・EXCLUDE 制約・
   # CHECK 制約は SQLite では検証できず、SQL の方言差も SQLite では露見しない。
   pgsql:
@@ -91,6 +98,42 @@ jobs:
 
       - name: Run Tests
         run: php artisan test
+
+  # テストの「本数」は品質の根拠にならない。実装を書いたのと同じ主体が
+  # 書いたテストは実装の形をなぞるため、通っていても何も守っていないことがある。
+  # 実装を機械的に書き換えて、テストが落ちるかを見る。
+  #
+  # 閾値は品質目標ではなく**退行の床**。初回の実測は 81.70% で、生存 144 件の
+  # うち 80 件前後は等価変異だった (静的解析のための防御的キャストの削除、
+  # 配列引数の破壊)。絶対値を目標にすると意味のないテストを書くことになるので、
+  # 「下回らないこと」だけを見る。
+  mutation:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # v2
+        with:
+          php-version: '8.5'
+          tools: composer:v2
+          # 他のジョブは none。ミューテーションにはカバレッジが要る
+          coverage: pcov
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      # 対象はドメインとサービス層に絞る。全体にかけると遅くて回らない
+      - name: Run mutation testing
+        run: |
+          php artisan config:clear
+          ./vendor/bin/pest --mutate --covered-only --min=80 \
+            --path=app/Domain,app/Services
 
   # イメージは CI で一度もビルドされていなかったため、Dockerfile の破損や
   # lockfile に残った Linux 用 optional 依存の欠落が「デプロイしようとした時」に

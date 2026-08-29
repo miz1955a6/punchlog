@@ -34,6 +34,7 @@ composer run dev        # 開発サーバ一式 (php artisan dev)
 
 - **TDDで進める**: ドメインロジック(時刻計算・状態遷移・締め処理)は必ずテストを先に書き、失敗を確認してから実装する
 - コミット前に `composer test` を通す。PHPStan の指摘は ignore・baseline・キャストで黙らせず、原因を修正する
+- **層の依存は `tests/Arch/LayerTest.php` で機械化している**。ドメイン層は HTTP・サービス層・Facade に依存しない。文章で守るのではなくテストが落ちる
 - 認証必須ルートのコントローラでは `$request->user()` を直接使わず、基底 `Controller::authenticatedUser()` を使う(null 型を排除するため)
 - モデルの mass assignment / hidden 属性は Laravel 13 の PHP 属性(`#[Fillable]` `#[Hidden]`)で宣言する(スターターキットの流儀に合わせる)
 - マイグレーションは削除・書き換えせず、常に新規ファイルで変更する

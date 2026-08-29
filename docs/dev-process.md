@@ -105,6 +105,12 @@ Haiku は使用しない(プロジェクト方針)。
 - 🔎 DB 制約(部分一意・EXCLUDE)のテストは CI の PostgreSQL ジョブで実施。**このジョブは2回仕事をした**(`pluck` の方言差、シーケンス由来の ID 揺れ)。SQLite だけならどちらも本番まで残っていた
 - 👤 **クエリや DB 制約に触る変更は、PR 前に手元でも PostgreSQL でテストを流す**(`docker compose up -d pgsql` + `DB_CONNECTION=pgsql ... php artisan test`)。SQLite では方言差と DB 制約が露見せず、CI で初めて落ちる
 - 🔎 `composer ci:check` = ESLint + Prettier + tsc + **Vitest** + `composer test`(CI が回すのはこれ)
+- 🔎 **アーキテクチャテスト**(`tests/Arch/`)。CLAUDE.md に文章で書いていた層のルールを機械化したもの。**各ルールは違反コードを置いて落ちることを確認してから採用している**
+  - 採用しなかったもの: メソッド単位の禁止(`toUse` はクラス・名前空間単位でしか解決しない)、`expect([...])` の配列形式(**ルールが適用されず素通りする**)
+- 🔎 **ミューテーションテスト**(CI の別ジョブ、`app/Domain` + `app/Services`)。テストの本数は品質の根拠にならないので、実装を機械的に書き換えて落ちるかを見る
+  - 閾値 80 は**品質目標ではなく退行の床**。初回実測は 81.70% で、生存 144 件のうち 80 件前後は等価変異(防御的キャストの削除など)だった
+  - **見るべきは種類別の内訳**、特に比較・論理演算子の反転。ここから境界条件の穴が2件見つかった
+- 🔎 **依存の脆弱性監査**(`composer audit` / `npm audit`)。Dependabot は更新の提案であってマージのブロックではない
 - 🔎 **npm の依存を足したら `package-lock.json` は Linux で作り直す**。macOS で `npm install` すると Linux 用の optional 依存(`@emnapi/*` など)が落ち、Docker の `npm ci` が `Missing: ... from lock file` で失敗する(2回踏んだ)
 
   ```bash
