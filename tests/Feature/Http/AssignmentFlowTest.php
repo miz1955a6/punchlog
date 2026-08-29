@@ -3,7 +3,7 @@
 /**
  * 対象の機能要件 (docs/requirements.md)。
  *
- * @requirement F-07 F-08 F-11
+ * @requirement F-08 F-11
  */
 
 use App\Exceptions\InvalidAssignment;

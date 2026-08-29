@@ -40,7 +40,9 @@ composer run dev        # 開発サーバ一式 (php artisan dev)
 - モデルの mass assignment / hidden 属性は Laravel 13 の PHP 属性(`#[Fillable]` `#[Hidden]`)で宣言する(スターターキットの流儀に合わせる)
 - マイグレーションは削除・書き換えせず、常に新規ファイルで変更する
 - Issue 駆動で開発し、機能単位で PR を作る
-- **テストファイルの先頭に `@requirement F-xx` を書く**。要件 (docs/requirements.md) に検査が無い状態を `tests/Arch/SpecCoverageTest.php` が落とす
+- **要件を検査するテストは、先頭の docblock に `@requirement F-xx` を書く**。要件 (docs/requirements.md) に検査が1本も無い状態を `tests/Arch/SpecCoverageTest.php` が落とす
+  - スターターキット由来の認証・設定テストなど、要件に紐づかないものは不要
+  - タグは**代表的なテストに付ける**ものであって、要件からテストへの完全な逆引きではない
 
 ## ドメイン用語
 
