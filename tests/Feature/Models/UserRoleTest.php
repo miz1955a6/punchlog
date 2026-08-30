@@ -71,7 +71,7 @@ test('role と email_verified_at は一括代入で入らない (権限昇格の
     expect($created->role)->toBeNull()
         ->and($created->email_verified_at)->toBeNull();
 
-    $assigned = new User();
+    $assigned = new User;
     $assigned->name = '個別代入';
     $assigned->email = 'assigned@example.test';
     $assigned->password = 'secret-password';
