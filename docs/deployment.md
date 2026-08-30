@@ -101,14 +101,18 @@ php artisan view:cache
 
 管理者ユーザーを作る専用シーダーは用意していない。初回のみ tinker で作成する。
 
+**`User::create([...])` では作れない。** mass assignment を `#[Fillable(['name', 'email', 'password'])]` に絞っているため、`role` と `email_verified_at` は**黙って捨てられ、役割が null の何もできないユーザーができる**(権限の昇格を一括代入で起こさないための設計)。属性は個別に代入する。
+
 ```php
-App\Models\User::create([
-    'name' => '管理者',
-    'email' => 'admin@example.com',
-    'password' => Hash::make('...'),
-    'role' => App\Enums\Role::Admin,
-    'email_verified_at' => now(),
-]);
+$user = new App\Models\User();
+$user->name = '管理者';
+$user->email = 'admin@example.com';
+$user->password = Hash::make('...');
+$user->role = App\Enums\Role::Admin;          // ← Fillable 外。個別代入でのみ入る
+$user->email_verified_at = now();              // ← 同上
+$user->save();
+
+$user->fresh()->isAdmin();   // true になることを確認する
 ```
 
 ### 6. 公開デモとしてデプロイする場合
@@ -164,4 +168,4 @@ APP_ENV=local php artisan db:seed --force   # DatabaseSeeder は local / testing
 - [ ] 用途に応じたシード状態になっている
   - 実運用: `DemoSeeder` を実行していない(固定パスワードのアカウントが存在しない)
   - 公開デモ: `DemoSeeder` を実行済みで、ランディングページが案内するアカウントでログインできる
-- [ ] 自己登録(`/register`)を開放したままでよいか確認する。実運用では管理者によるユーザー管理(F-09)が必要
+- [x] 自己登録は**閉じてある**(`/register` のルートは存在しない)。ユーザーは管理者が登録する(F-09)。`tests/Feature/Auth/SelfRegistrationClosedTest.php` が退行を止める
