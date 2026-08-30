@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-02
+ */
+
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Inertia\Testing\AssertableInertia as Assert;

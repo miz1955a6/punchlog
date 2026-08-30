@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-03
+ */
+
 use App\Enums\CorrectionRequestStatus;
 use App\Models\CorrectionRequest;
 use App\Models\User;

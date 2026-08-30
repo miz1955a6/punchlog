@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-08 F-09
+ */
+
 use App\Models\AuditLog;
 use App\Models\CorrectionRequest;
 use App\Models\User;

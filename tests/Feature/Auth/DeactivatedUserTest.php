@@ -1,5 +1,11 @@
 <?php
 
+/**
+ * 対象の機能要件 (docs/requirements.md)。
+ *
+ * @requirement F-09
+ */
+
 use App\Models\User;
 
 test('無効化されたユーザーはアクセス時に強制ログアウトされる', function () {
