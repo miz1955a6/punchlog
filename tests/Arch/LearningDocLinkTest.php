@@ -55,7 +55,19 @@ test('学習ノートの実物リンクが存在する', function () {
                 continue;
             }
 
-            if ($symbol !== null && ! str_contains((string) file_get_contents("{$root}/{$path}"), $symbol)) {
+            if ($symbol === null) {
+                continue;
+            }
+
+            $code = (string) file_get_contents("{$root}/{$path}");
+
+            // PHP は宣言として存在することを求める。単なる部分一致だと、
+            // 宣言を改名しても呼び出し側やコメントに残った同名で通ってしまう
+            $found = str_ends_with($path, '.php')
+                ? preg_match('/function\s+'.preg_quote($symbol, '/').'\b/', $code) === 1
+                : str_contains($code, $symbol);
+
+            if (! $found) {
                 $problems[] = "{$name}: シンボルが見つかりません — {$path} の {$symbol}";
             }
         }
