@@ -173,6 +173,7 @@ docker compose exec -e APP_ENV=local app php artisan db:seed --force   # デモ�
 - [状態遷移](docs/state-machines.md) — 修正申請・月次締め・打刻順序
 - [デザイン方針](docs/design-guidelines.md) — shadcn/ui 準拠・状態表示規約・レスポンシブ原則
 - [ADR(設計判断記録)](docs/adr/) — スタック選定、シングルテナント、打刻を一次データとする方針など
+- [技術の学習ノート](docs/learning/) — **判断が要ったところ**だけを、想起の問いつきで残したもの(時刻・DB制約・導出値・型の境界・テスト戦略・Inertia)
 - [開発プロセス](docs/dev-process.md) — Issue 駆動・モデル使い分け・品質ゲート
 - [振り返り](docs/retrospective.md) — 何が効き、何が効かなかったか。レビュー指摘の推移、再発した事故、**この振り返り自身が同じ失敗をした話**
 - [デプロイ手順](docs/deployment.md) — 要件・環境変数・リリース手順・デプロイ前チェックリスト
