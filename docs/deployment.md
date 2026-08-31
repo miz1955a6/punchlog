@@ -101,18 +101,18 @@ php artisan view:cache
 
 管理者ユーザーを作る専用シーダーは用意していない。初回のみ tinker で作成する。
 
-**`User::create([...])` では作れない。** mass assignment を `#[Fillable(['name', 'email', 'password'])]` に絞っているため、`role` と `email_verified_at` は**黙って捨てられ、役割が null の何もできないユーザーができる**(権限の昇格を一括代入で起こさないための設計)。属性は個別に代入する。
+**`User::create([...])` では作れない。** mass assignment を `#[Fillable(['name', 'email', 'password'])]` に絞っているため、`role` と `email_verified_at` は**黙って捨てられる**(権限の昇格を一括代入で起こさないための設計)。`role` カラムは `default('employee')` の NOT NULL なので、捨てられた結果は**エラーにならず一般社員として保存される** — ログインも打刻もできてしまうため、作成した本人が失敗に気づけない。属性は個別に代入する。
 
 ```php
 $user = new App\Models\User();
 $user->name = '管理者';
 $user->email = 'admin@example.com';
-$user->password = Hash::make('...');
+$user->password = '...';                       // casts の 'hashed' が保存時にハッシュ化する
 $user->role = App\Enums\Role::Admin;          // ← Fillable 外。個別代入でのみ入る
 $user->email_verified_at = now();              // ← 同上
 $user->save();
 
-$user->fresh()->isAdmin();   // true になることを確認する
+$user->fresh()->isAdmin();   // true になることを確認する。false なら role が既定値のまま
 ```
 
 ### 6. 公開デモとしてデプロイする場合
@@ -168,4 +168,4 @@ APP_ENV=local php artisan db:seed --force   # DatabaseSeeder は local / testing
 - [ ] 用途に応じたシード状態になっている
   - 実運用: `DemoSeeder` を実行していない(固定パスワードのアカウントが存在しない)
   - 公開デモ: `DemoSeeder` を実行済みで、ランディングページが案内するアカウントでログインできる
-- [x] 自己登録は**閉じてある**(`/register` のルートは存在しない)。ユーザーは管理者が登録する(F-09)。`tests/Feature/Auth/SelfRegistrationClosedTest.php` が退行を止める
+- [ ] 自己登録(`/register`)が開いていないことを、デプロイ先の環境で確認する。コード上は閉じてあり(`tests/Feature/Auth/SelfRegistrationClosedTest.php` が退行を止める)、ユーザーは管理者が登録する(F-09)。プロキシや古いビルドで復活していないかは環境ごとに見る
