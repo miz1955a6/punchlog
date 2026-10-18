@@ -19,8 +19,14 @@ return Application::configure(basePath: dirname(__DIR__))
         // 本番は TLS を手前のリバースプロキシが終端する (docs/deployment.md)。
         // 転送ヘッダを信頼するのはプライベートネットワークからの接続だけにする。
         // 全アドレスを信頼すると、直接届いた X-Forwarded-For で IP を偽り、
-        // ログイン試行の制限をすり抜けられる
-        $middleware->trustProxies(at: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']);
+        // ログイン試行の制限をすり抜けられる。
+        // 信頼するヘッダも送信元 IP とスキームに絞る。Caddy はクライアントが送った
+        // X-Forwarded-Prefix / Port を素通しするので、既定のまま全部を信頼すると
+        // 外部からアプリが作る URL を曲げられる (ホストは Host ヘッダで足りる)
+        $middleware->trustProxies(
+            at: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7'],
+            headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO,
+        );
 
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 

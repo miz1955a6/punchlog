@@ -371,16 +371,15 @@ jobs:
       - name: Verify the DB constraints exist in the Lightsail stack
         working-directory: deploy/lightsail
         run: |
-          for name in assignments_no_overlap; do
-            docker compose exec -T pgsql psql -U punchlog -d punchlog -Atc \
-              "SELECT 1 FROM pg_constraint WHERE conname = '$name'" | grep -qx 1 \
-              || { echo "制約 $name がありません"; exit 1; }
-          done
-          for name in punches_daily_bound_unique correction_requests_pending_unique; do
-            docker compose exec -T pgsql psql -U punchlog -d punchlog -Atc \
-              "SELECT 1 FROM pg_indexes WHERE indexname = '$name'" | grep -qx 1 \
-              || { echo "インデックス $name がありません"; exit 1; }
-          done
+          found=$(docker compose exec -T pgsql psql -U punchlog -d punchlog -Atc "
+            SELECT conname FROM pg_constraint WHERE conname = 'assignments_no_overlap'
+            UNION ALL
+            SELECT indexname FROM pg_indexes
+              WHERE indexname IN ('punches_daily_bound_unique', 'correction_requests_pending_unique')
+            ORDER BY 1")
+          expected=$(printf '%s\n' assignments_no_overlap correction_requests_pending_unique punches_daily_bound_unique)
+          test "$found" = "$expected" \
+            || { printf '制約・インデックスが揃っていません。\n期待:\n%s\n実際:\n%s\n' "$expected" "$found"; exit 1; }
 
       - name: Show Lightsail stack logs
         if: always()
