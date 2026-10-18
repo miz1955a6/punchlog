@@ -16,6 +16,12 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // 本番は TLS を手前のリバースプロキシが終端する (docs/deployment.md)。
+        // 転送ヘッダを信頼するのはプライベートネットワークからの接続だけにする。
+        // 全アドレスを信頼すると、直接届いた X-Forwarded-For で IP を偽り、
+        // ログイン試行の制限をすり抜けられる
+        $middleware->trustProxies(at: ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']);
+
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
         $middleware->web(append: [
