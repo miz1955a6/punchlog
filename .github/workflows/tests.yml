@@ -192,6 +192,13 @@ jobs:
     name: Docker image
     runs-on: ubuntu-latest
 
+    # main への push では、検証したイメージを GHCR に仮置きする (publish ジョブが
+    # 全ジョブの成功後に正式なタグを付ける)。トークンを参照するのは push の
+    # ステップだけで、PR のビルドには渡らない
+    permissions:
+      contents: read
+      packages: write
+
     services:
       postgres:
         image: postgres:18@sha256:4ef4dbc939d61acea57712655ddb4b4ab27419c913f94cca0cd57cb3ea3c2280
@@ -213,8 +220,13 @@ jobs:
         with:
           persist-credentials: false
 
+      # source ラベルで GHCR のパッケージがこのリポジトリに紐づき、権限を引き継ぐ
       - name: Build image
-        run: docker build --tag punchlog:ci .
+        run: |
+          docker build --tag punchlog:ci \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            .
 
       # 起動に要る分だけを渡す。.env.production.example の全部ではない
       # (SESSION_SECURE_COOKIE は HTTPS 前提なので、平文の CI では再現できない)。
@@ -309,3 +321,106 @@ jobs:
       - name: Show container logs
         if: always()
         run: docker logs punchlog || true
+
+      # 公開デモ (Lightsail) の構成を、サーバーと同じ deploy.sh で起動して確かめる。
+      # 単体のコンテナでは、TLS を終端するプロキシの背後で HTTPS と認識されるかを
+      # 見られない。サイトアドレスを https://localhost にすると Caddy が自前の CA で
+      # 証明書を発行するので、ACME なしで HTTPS を再現できる。
+      # deploy.sh はレジストリから pull するため、使い捨てのレジストリを立てる
+      - name: Deploy the Lightsail stack with deploy.sh
+        working-directory: deploy/lightsail
+        run: |
+          docker rm --force punchlog
+          docker run --detach --name registry --publish 127.0.0.1:5000:5000 \
+            registry:2@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          docker tag punchlog:ci localhost:5000/punchlog:ci
+          for _ in $(seq 1 10); do
+            docker push --quiet localhost:5000/punchlog:ci && break
+            sleep 1
+          done
+          cp .env.example .env
+          sed -i \
+            -e "s#^APP_IMAGE_REPOSITORY=.*#APP_IMAGE_REPOSITORY=localhost:5000/punchlog#" \
+            -e "s#^APP_KEY=.*#APP_KEY=base64:$(openssl rand -base64 32)#" \
+            -e "s#^APP_URL=.*#APP_URL=https://localhost#" \
+            -e "s#^DB_PASSWORD=.*#DB_PASSWORD=$(openssl rand -hex 16)#" \
+            .env
+          ./deploy.sh ci
+          grep -qx 'APP_IMAGE_TAG=ci' .env \
+            || { echo "deploy.sh が成功後に .env のタグを書き換えていません"; exit 1; }
+
+      # 資産の URL とリダイレクト先は、アプリがリクエストを HTTPS と認識したときだけ
+      # https:// になる。プロキシを信頼できていない (bootstrap/app.php の範囲から
+      # Docker のネットワークが外れた等) と http:// になり、ブラウザが混在コンテンツとして弾く
+      - name: Verify the app is served over HTTPS through Caddy
+        run: |
+          curl --fail --silent --show-error --insecure https://localhost/login \
+            | grep -q 'https://localhost/build/assets/app-' \
+            || { echo "資産の URL が https になっていません"; exit 1; }
+          location=$(curl --silent --insecure --output /dev/null --write-out '%{redirect_url}' https://localhost/dashboard)
+          test "$location" = "https://localhost/login" \
+            || { echo "リダイレクト先が https になっていません: $location"; exit 1; }
+          location=$(curl --silent --output /dev/null --write-out '%{redirect_url}' http://localhost/login)
+          test "$location" = "https://localhost/login" \
+            || { echo "HTTP が HTTPS にリダイレクトされていません: $location"; exit 1; }
+          curl --silent --insecure --dump-header - --output /dev/null https://localhost/login \
+            | grep -i '^set-cookie: punchlog-session=' | grep -qi '; secure' \
+            || { echo "セッション Cookie に Secure が付いていません"; exit 1; }
+
+      # デプロイ前チェックリスト (docs/deployment.md) の DB 制約を、この構成の DB で見る
+      - name: Verify the DB constraints exist in the Lightsail stack
+        working-directory: deploy/lightsail
+        run: |
+          for name in assignments_no_overlap; do
+            docker compose exec -T pgsql psql -U punchlog -d punchlog -Atc \
+              "SELECT 1 FROM pg_constraint WHERE conname = '$name'" | grep -qx 1 \
+              || { echo "制約 $name がありません"; exit 1; }
+          done
+          for name in punches_daily_bound_unique correction_requests_pending_unique; do
+            docker compose exec -T pgsql psql -U punchlog -d punchlog -Atc \
+              "SELECT 1 FROM pg_indexes WHERE indexname = '$name'" | grep -qx 1 \
+              || { echo "インデックス $name がありません"; exit 1; }
+          done
+
+      - name: Show Lightsail stack logs
+        if: always()
+        working-directory: deploy/lightsail
+        run: test -f .env && docker compose logs --no-color || true
+
+      # 正式なタグ (sha-*) は publish ジョブが全ジョブの成功後に付ける。
+      # ここで付けるのは仮のタグで、サーバーから指定しない
+      - name: Push the verified image to GHCR (staging tag)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker tag punchlog:ci "${image}:build-${GITHUB_SHA}"
+          docker push "${image}:build-${GITHUB_SHA}"
+
+  # 全ジョブが成功した main のコミットにだけ、デプロイに使うタグを付ける。
+  # 再ビルドせずレジストリ上でタグを付け直すので、公開されるのは docker ジョブが
+  # 検証したものと同じイメージになる
+  publish:
+    name: Publish image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [ci, pgsql, audit, mutation, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Tag the verified image for deployment
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create \
+            --tag "${image}:sha-${GITHUB_SHA::7}" \
+            "${image}:build-${GITHUB_SHA}"
+          echo "デプロイ: ./deploy.sh sha-${GITHUB_SHA::7}" >> "$GITHUB_STEP_SUMMARY"
