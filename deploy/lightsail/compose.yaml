@@ -1,0 +1,83 @@
+# AWS Lightsail (VPS 1台) で公開デモを動かすための定義。手順は docs/deployment.md。
+#
+#   インターネット ──443──▶ caddy (TLS 終端・証明書の自動取得) ──8080──▶ app ──▶ pgsql
+#
+# - app と pgsql はポートを公開しない。外から届くのは caddy だけ
+#   (アプリはプライベートネットワークからの転送ヘッダだけを信頼する: bootstrap/app.php)
+# - イメージはサーバーでビルドしない。CI が検証して GHCR に公開したものを pull する
+#   (1GB のインスタンスでは npm run build がメモリ不足になりやすい)
+# - 変数は同じディレクトリの .env から読む (.env.example を元に作る)
+
+name: punchlog
+
+# 既定の json-file はローテーションしないため、小さいディスクがログで埋まる
+x-logging: &logging
+    driver: json-file
+    options:
+        max-size: 10m
+        max-file: '3'
+
+services:
+    caddy:
+        # v2.11.7。タグは上書きされうるのでダイジェストで固定する
+        image: caddy:2-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c96ea3f439101f31a5d35f75f
+        restart: unless-stopped
+        depends_on:
+            app:
+                condition: service_healthy
+        environment:
+            # サイトアドレスは APP_URL と同じ値にする。食い違うと署名付き URL や
+            # パスキーの RP ID が壊れるので、設定を1か所にしておく
+            APP_URL: ${APP_URL:?APP_URL is required}
+        ports:
+            - '80:80' # HTTP→HTTPS のリダイレクトと ACME の HTTP-01 チャレンジ
+            - '443:443'
+            - '443:443/udp' # HTTP/3
+        volumes:
+            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            # 証明書を保持する。消えると再取得になり、Let's Encrypt のレート制限に当たりうる
+            - caddy_data:/data
+            - caddy_config:/config
+        logging: *logging
+
+    app:
+        image: ${APP_IMAGE_REPOSITORY:?APP_IMAGE_REPOSITORY is required}:${APP_IMAGE_TAG:?APP_IMAGE_TAG is required. Deploy with ./deploy.sh <tag>}
+        restart: unless-stopped
+        depends_on:
+            pgsql:
+                condition: service_healthy
+        env_file: .env
+        environment:
+            # .env の値より優先する。この構成では動かしようのない値に固定する
+            DB_CONNECTION: pgsql
+            DB_HOST: pgsql
+            DB_PORT: 5432
+            # コンテナ内のファイルに書くと docker logs に出ず、ローテーションもされない
+            LOG_CHANNEL: stderr
+            # イメージ既定のヘルスチェックは nginx の静的パスを見る。
+            # Laravel が起動できているかを見るため /up に向ける
+            HEALTHCHECK_PATH: /up
+        logging: *logging
+
+    pgsql:
+        # compose.yaml (ローカル用) と同じイメージ。btree_gist を同梱している
+        image: postgres:18-alpine@sha256:d3e1620b530c944afa6e887d22eb899824da68e19c52024bf98f5220c88a65b2
+        restart: unless-stopped
+        environment:
+            POSTGRES_DB: ${DB_DATABASE:?DB_DATABASE is required}
+            POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME is required}
+            POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD is required}
+        volumes:
+            # postgres:18 以降はデータディレクトリの親をマウントする
+            - pgsql:/var/lib/postgresql
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+            interval: 5s
+            timeout: 5s
+            retries: 12
+        logging: *logging
+
+volumes:
+    caddy_data:
+    caddy_config:
+    pgsql:
