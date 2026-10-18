@@ -166,8 +166,13 @@ Haiku は使用しない(プロジェクト方針)。
   - `VITE_APP_NAME` が**資産に**焼き込まれていること。HTML の `<title>` は `APP_NAME`(Blade)から出るので、ページを見ても検証にならない
   - 実行ユーザー(www-data)から `/var/www/html` 自身・`public/`・`public/index.php`・`vendor` が**書き込めない**こと。ベースイメージは `/var/www/html` を www-data 所有で配るため、`chown root:root` が外れると `public/` ごと差し替えられる
   - `storage/logs`・`storage/framework/{sessions,views,cache/data}`・`bootstrap/cache` に書けること
+  - 公開デモの構成([deploy/lightsail/](../deploy/lightsail/))を、サーバーと同じ `deploy.sh` で起動できること。Caddy が `https://localhost` に自前の CA で証明書を出すので、**TLS を終端するプロキシの背後**を再現できる
+    - 資産の URL・リダイレクト先が `https://` になること(プロキシを信頼できていないと `http://` になる)
+    - HTTP が HTTPS にリダイレクトされ、セッション Cookie に `Secure` が付くこと
+    - EXCLUDE 制約と部分一意インデックスが作られていること
+  - main では、検証したイメージを GHCR に仮のタグで置く。`Publish image` ジョブが**全ジョブの成功後に**レジストリ上で `sha-<短縮SHA>` を付ける(再ビルドしないので、検証したものと同じイメージになる)
 
-  **このジョブでも捕まえられないもの**(承知のうえで外している): `compose.yaml` の経路、amd64 以外のアーキテクチャ、HTTPS 前提の設定(`SESSION_SECURE_COOKIE` は平文の CI では立てられない)、認証後の画面と POST(CSRF・セッション継続)、`.dockerignore` の漏れ、再起動時の挙動、`queue:work` / `schedule:run`、イメージのサイズと脆弱性
+  **このジョブでも捕まえられないもの**(承知のうえで外している): ローカル用 `compose.yaml` の経路、amd64 以外のアーキテクチャ、Let's Encrypt からの実際の証明書取得、認証後の画面と POST(CSRF・セッション継続)、`.dockerignore` の漏れ、再起動時の挙動、`queue:work` / `schedule:run`、イメージのサイズと脆弱性
 
 ### フロントエンドのテスト方針
 
