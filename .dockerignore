@@ -39,3 +39,6 @@ Dockerfile
 .idea
 .vscode
 .DS_Store
+
+# サーバーに置く構成ファイル。イメージの中では使わない
+deploy

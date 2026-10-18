@@ -1,0 +1,10 @@
+# サイトアドレスは APP_URL (例: https://punchlog.example.com)。
+# 公開ドメインなら Let's Encrypt の証明書を自動で取得・更新する。
+# https://localhost にすると Caddy のローカル CA で発行する (手元での確認用)
+{$APP_URL} {
+	encode zstd gzip
+
+	# Caddy はクライアントから届いた X-Forwarded-* を信頼せず、自分で付け直す。
+	# アプリはこの値を信頼するので、ここで上書きされることが前提になっている
+	reverse_proxy app:8080
+}
